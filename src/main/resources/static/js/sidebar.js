@@ -90,7 +90,12 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const PAGE_PERMISSIONS = {
 
-        "dashboard.html": ["ADMIN"],
+        "dashboard.html": [
+            "ADMIN",
+            "WAREHOUSE_STAFF",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
 
         "users.html": ["ADMIN"],
 
