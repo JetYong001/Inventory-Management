@@ -1,3 +1,4 @@
+
 package com.inventory.management.controller;
 
 import com.inventory.management.dto.request.SalesReturnRequest;
@@ -11,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/sales-returns")
@@ -25,16 +27,28 @@ public class SalesReturnController {
         this.salesReturnService = salesReturnService;
     }
 
-    // =========================
-    // CREATE SALES RETURN
-    // =========================
+    @GetMapping("/page")
+    public ResponseEntity<Map<String, Object>> getSalesReturnPage(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(defaultValue = "") String keyword,
+            @RequestParam(defaultValue = "ALL") String status
+    ) {
+        return ResponseEntity.ok(
+                salesReturnService.getSalesReturnPage(
+                        page,
+                        size,
+                        keyword,
+                        status
+                )
+        );
+    }
 
     @PostMapping
     public ResponseEntity<SalesReturnResponse> createSalesReturn(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody SalesReturnRequest request
     ) {
-
         SalesReturnResponse response =
                 salesReturnService.createSalesReturn(
                         request,
@@ -46,29 +60,19 @@ public class SalesReturnController {
                 .body(response);
     }
 
-    // =========================
-    // GET SALES RETURN BY ID
-    // =========================
-
     @GetMapping("/{returnId}")
     public ResponseEntity<SalesReturnResponse> getSalesReturnById(
             @PathVariable Long returnId
     ) {
-
         return ResponseEntity.ok(
                 salesReturnService.getSalesReturnById(returnId)
         );
     }
 
-    // =========================
-    // GET SALES RETURNS BY SALES ID
-    // =========================
-
     @GetMapping("/sales/{salesId}")
     public ResponseEntity<List<SalesReturnResponse>> getSalesReturnsBySalesId(
             @PathVariable Long salesId
     ) {
-
         return ResponseEntity.ok(
                 salesReturnService.getSalesReturnsBySalesId(salesId)
         );

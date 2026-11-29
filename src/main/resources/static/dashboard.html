@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="SmartStock company inventory dashboard">
+  <meta name="description" content="SmartStock inventory management dashboard">
   <title>Dashboard | SmartStock</title>
 
   <link rel="stylesheet" href="/css/style.css">
@@ -18,32 +18,47 @@
   <div id="sidebar-container"></div>
 
   <main class="dashboard-main">
+
     <header class="dashboard-header">
 
-      <button class="menu-button" id="menu-button" type="button"
-              aria-label="Open navigation"
-              aria-controls="sidebar"
-              aria-expanded="false">☰</button>
+      <div class="header-left">
+        <button class="menu-button"
+                id="menu-button"
+                type="button"
+                aria-label="Open navigation"
+                aria-controls="sidebar"
+                aria-expanded="false">
+          ☰
+        </button>
 
-      <div>
-        <p class="workspace-label">COMPANY WORKSPACE</p>
-        <h1>Dashboard</h1>
-        <p class="welcome-text">Welcome back, Admin. Here’s your inventory at a glance.</p>
+        <div class="page-heading">
+          <div class="workspace-label">
+            <span class="workspace-indicator"></span>
+            COMPANY WORKSPACE
+          </div>
+
+          <h1>Dashboard</h1>
+          <p class="welcome-text">
+            Welcome back, Admin. Here's your business overview.
+          </p>
+        </div>
       </div>
 
       <div class="header-actions">
 
-        <div class="company-profile" aria-label="Current company and role">
-          <div>
+        <div class="company-profile">
+          <div class="company-avatar">A</div>
+
+          <div class="company-details">
             <strong>Acme Stationery Sdn. Bhd.</strong>
             <span>Company Admin</span>
           </div>
-          <span class="avatar" aria-hidden="true">A</span>
+
+          <span class="profile-chevron">⌄</span>
         </div>
 
         <label class="date-control" for="range-select">
-          <span aria-hidden="true">▣</span>
-          <span class="sr-only">Dashboard date range</span>
+          <span class="date-icon">▦</span>
 
           <select id="range-select">
             <option value="1">Current Month</option>
@@ -51,135 +66,271 @@
             <option value="6" selected>Last 6 Months</option>
             <option value="12">Last 12 Months</option>
           </select>
+
+          <span class="select-chevron">⌄</span>
         </label>
 
       </div>
     </header>
 
-    <section class="metric-grid" aria-label="Inventory summary">
 
-      <article class="metric-card">
-        <div class="metric-title">
-          <span>Total stock units</span>
+    <section class="dashboard-intro">
+      <div>
+        <span class="intro-label">BUSINESS OVERVIEW</span>
+        <h2>Your inventory at a glance</h2>
+        <p>
+          Monitor stock levels, sales performance and purchasing activity.
+        </p>
+      </div>
+
+      <div class="live-indicator">
+        <span></span>
+        Inventory overview
+      </div>
+    </section>
+
+
+    <section class="metric-grid" aria-label="Business summary">
+
+      <article class="metric-card metric-card--stock">
+
+        <div class="metric-top">
+          <div class="metric-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5v-9Z"/>
+              <path d="M3.8 7.7 12 12l8.2-4.3M12 12v9M7.5 5.4l8.4 4.5"/>
+            </svg>
+          </div>
+
+          <span class="metric-tag">INVENTORY</span>
         </div>
+
+        <div class="metric-label">Total stock units</div>
         <strong class="metric-value">—</strong>
-        <small class="trend">
-          <span>Loading inventory...</span>
-        </small>
+
+        <div class="metric-footer">
+          <span class="metric-footer-dot"></span>
+          <small class="trend">
+            <span>Loading inventory...</span>
+          </small>
+        </div>
+
       </article>
 
-      <article class="metric-card">
-        <div class="metric-title">
-          <span>Total sales</span>
+
+      <article class="metric-card metric-card--sales">
+
+        <div class="metric-top">
+          <div class="metric-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 19V5M4 19h17"/>
+              <path d="m7 15 4-4 3 2 6-7"/>
+              <path d="M15.5 6H20v4.5"/>
+            </svg>
+          </div>
+
+          <span class="metric-tag">REVENUE</span>
         </div>
+
+        <div class="metric-label">Total sales</div>
         <strong class="metric-value">—</strong>
-        <small class="trend">
-          <span>Loading sales...</span>
-        </small>
+
+        <div class="metric-footer">
+          <span class="metric-footer-dot"></span>
+          <small class="trend">
+            <span>Loading sales...</span>
+          </small>
+        </div>
+
       </article>
 
-      <article class="metric-card">
-        <div class="metric-title">
-          <span>Total purchases</span>
+
+      <article class="metric-card metric-card--purchases">
+
+        <div class="metric-top">
+          <div class="metric-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M4 7h16l-1.5 13h-13L4 7Z"/>
+              <path d="M8 9V6a4 4 0 0 1 8 0v3"/>
+              <path d="M9 13h6"/>
+            </svg>
+          </div>
+
+          <span class="metric-tag">PURCHASING</span>
         </div>
+
+        <div class="metric-label">Total purchases</div>
         <strong class="metric-value">—</strong>
-        <small class="trend">
-          <span>Loading purchases...</span>
-        </small>
+
+        <div class="metric-footer">
+          <span class="metric-footer-dot"></span>
+          <small class="trend">
+            <span>Loading purchases...</span>
+          </small>
+        </div>
+
       </article>
 
-      <article class="metric-card">
-        <div class="metric-title">
-          <span>Inventory value</span>
+
+      <article class="metric-card metric-card--value">
+
+        <div class="metric-top">
+          <div class="metric-icon">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="3.5" y="5" width="17" height="14" rx="2"/>
+              <path d="M3.5 9h17M8 14h3M15 14h2"/>
+            </svg>
+          </div>
+
+          <span class="metric-tag">ASSET VALUE</span>
         </div>
+
+        <div class="metric-label">Inventory value</div>
         <strong class="metric-value">—</strong>
-        <small class="trend">
-          <span>Current stock value at cost</span>
-        </small>
+
+        <div class="metric-footer">
+          <span class="metric-footer-dot"></span>
+          <small class="trend">
+            <span>Current stock value at cost</span>
+          </small>
+        </div>
+
       </article>
 
     </section>
 
-    <section class="dashboard-charts" aria-label="Sales and inventory charts">
 
-      <article class="chart-card chart-card--wide">
+    <section class="dashboard-section">
 
-        <div class="chart-heading">
-          <div>
-            <h2>Sales vs purchases</h2>
-            <p>Monthly totals · MYR</p>
-          </div>
-
-          <div class="chart-legend" aria-label="Chart legend">
-            <span>
-              <i class="legend-dot legend-dot--sales"></i>
-              Sales
-            </span>
-
-            <span>
-              <i class="legend-dot legend-dot--purchases"></i>
-              Purchases
-            </span>
-          </div>
+      <div class="section-heading">
+        <div>
+          <span class="section-kicker">PERFORMANCE</span>
+          <h2>Business analytics</h2>
+          <p>Track your sales and purchasing performance.</p>
         </div>
+      </div>
 
-        <div class="chart-canvas chart-canvas--line">
-          <canvas id="sales-purchases-chart" role="img"
-                  aria-label="Line chart comparing monthly sales and purchases in Malaysian Ringgit"></canvas>
-        </div>
 
-      </article>
+      <div class="dashboard-charts">
 
-      <article class="chart-card chart-card--stock">
+        <article class="chart-card chart-card--wide">
 
-        <div class="chart-heading">
-          <div>
-            <h2>Stock status</h2>
-            <p>Loading inventory data...</p>
-          </div>
-        </div>
+          <div class="chart-heading">
 
-        <div class="stock-chart-content">
+            <div>
+              <div class="chart-title-row">
+                <h2>Sales vs purchases</h2>
+                <span class="chart-info">i</span>
+              </div>
 
-          <div class="chart-canvas chart-canvas--doughnut">
+              <p>Revenue and purchasing activity over time</p>
+            </div>
 
-            <canvas id="stock-status-chart" role="img"
-                    aria-label="Doughnut chart showing inventory availability"></canvas>
+            <div class="chart-legend">
+                            <span>
+                                <i class="legend-dot legend-dot--sales"></i>
+                                Sales
+                            </span>
 
-            <div class="doughnut-centre">
-              <strong>—</strong>
-              <span>In stock</span>
+              <span>
+                                <i class="legend-dot legend-dot--purchases"></i>
+                                Purchases
+                            </span>
             </div>
 
           </div>
 
-          <ul class="stock-legend">
+          <div class="chart-divider"></div>
 
-            <li>
-              <i class="legend-dot legend-dot--in-stock"></i>
-              <span>In stock<br>products</span>
-              <strong>—</strong>
-            </li>
+          <div class="chart-canvas chart-canvas--line">
+            <canvas id="sales-purchases-chart"
+                    role="img"
+                    aria-label="Monthly sales and purchases chart"></canvas>
+          </div>
 
-            <li>
-              <i class="legend-dot legend-dot--low-stock"></i>
-              <span>Low stock<br>products</span>
-              <strong>—</strong>
-            </li>
+        </article>
 
-            <li>
-              <i class="legend-dot legend-dot--out-stock"></i>
-              <span>Out of stock<br>products</span>
-              <strong>—</strong>
-            </li>
 
-          </ul>
+        <article class="chart-card chart-card--stock">
 
-        </div>
-      </article>
+          <div class="chart-heading">
+            <div>
+              <div class="chart-title-row">
+                <h2>Stock status</h2>
+              </div>
+
+              <p>Current inventory distribution</p>
+            </div>
+
+            <span class="stock-status-badge">Live overview</span>
+          </div>
+
+          <div class="chart-divider"></div>
+
+          <div class="stock-chart-content">
+
+            <div class="chart-canvas chart-canvas--doughnut">
+
+              <canvas id="stock-status-chart"
+                      role="img"
+                      aria-label="Stock availability distribution"></canvas>
+
+              <div class="doughnut-centre">
+                <strong>—</strong>
+                <span>In stock</span>
+              </div>
+
+            </div>
+
+            <ul class="stock-legend">
+
+              <li>
+                <div class="stock-legend-label">
+                  <i class="legend-dot legend-dot--in-stock"></i>
+                  <span>In stock</span>
+                </div>
+                <strong>—</strong>
+              </li>
+
+              <li>
+                <div class="stock-legend-label">
+                  <i class="legend-dot legend-dot--low-stock"></i>
+                  <span>Low stock</span>
+                </div>
+                <strong>—</strong>
+              </li>
+
+              <li>
+                <div class="stock-legend-label">
+                  <i class="legend-dot legend-dot--out-stock"></i>
+                  <span>Out of stock</span>
+                </div>
+                <strong>—</strong>
+              </li>
+
+            </ul>
+
+          </div>
+
+          <div class="stock-card-footer">
+            <span class="stock-footer-icon">✓</span>
+            Stock distribution overview
+          </div>
+
+        </article>
+
+      </div>
 
     </section>
+
+
+    <footer class="dashboard-footer">
+      <span>SmartStock Inventory Management System</span>
+      <span>Company Workspace</span>
+    </footer>
+
   </main>
+
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>

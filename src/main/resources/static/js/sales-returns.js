@@ -6,18 +6,20 @@
     const PAGE_SIZE = 10;
 
     const API = {
+        page: "/api/sales-returns/page",
         sales: "/api/sales",
-        salesInvoices: "/api/sales-invoices",
         salesReturns: "/api/sales-returns"
     };
 
     let salesRecords = [];
     let currentPage = 0;
+    let totalPages = 0;
+    let totalElements = 0;
 
     let selectedSales = null;
-    let selectedSalesReturns = [];
-
     let isSubmitting = false;
+    let loadRequestId = 0;
+    let searchTimer = null;
 
     const elements = {
         completedSalesCount: document.getElementById("completed-sales-count"),
@@ -70,9 +72,7 @@
 
 
     function money(value) {
-        const amount = Number(value ?? 0);
-
-        return "RM " + amount.toLocaleString("en-MY", {
+        return "RM " + Number(value ?? 0).toLocaleString("en-MY", {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
         });
@@ -172,27 +172,12 @@
     }
 
 
-    async function loadSalesReturns(salesId) {
-        try {
-            const result = await apiRequest(
-                `${API.salesReturns}/sales/${salesId}`
-            );
-
-            return Array.isArray(result) ? result : [];
-
-        } catch (error) {
-            console.error(
-                `Unable to load sales returns for sales ID ${salesId}:`,
-                error
-            );
-
-            throw error;
-        }
-    }
-
-
     async function loadData() {
+        const requestId = ++loadRequestId;
+
         clearMessage();
+
+        elements.refreshButton.disabled = true;
 
         elements.tableBody.innerHTML = `
             <tr>
@@ -202,73 +187,45 @@
             </tr>
         `;
 
-        elements.refreshButton.disabled = true;
-
         try {
+            const params = new URLSearchParams({
+                page: String(currentPage),
+                size: String(PAGE_SIZE),
+                keyword: elements.search.value.trim(),
+                status: elements.filter.value
+            });
 
-            const [sales, invoices] = await Promise.all([
-                apiRequest(API.sales),
-                apiRequest(API.salesInvoices)
-            ]);
+            const result = await apiRequest(
+                `${API.page}?${params.toString()}`
+            );
 
-            if (!Array.isArray(sales) || !Array.isArray(invoices)) {
-                throw new Error("Unexpected sales or invoice response.");
+            if (requestId !== loadRequestId) {
+                return;
             }
 
-            const invoiceMap = new Map();
+            if (!result || !Array.isArray(result.content)) {
+                throw new Error("Unexpected sales return response.");
+            }
 
-            invoices.forEach(invoice => {
-                if (invoice.salesId != null) {
-                    invoiceMap.set(Number(invoice.salesId), invoice);
-                }
-            });
+            salesRecords = result.content;
 
-            const completedSales = sales.filter(sale =>
-                sale.status === "COMPLETED"
-                && invoiceMap.has(Number(sale.id))
-            );
+            currentPage = Number(result.page ?? 0);
+            totalPages = Number(result.totalPages ?? 0);
+            totalElements = Number(result.totalElements ?? 0);
 
-            const salesWithReturns = await Promise.all(
-                completedSales.map(async sale => {
-
-                    const returns = await loadSalesReturns(sale.id);
-
-                    const returnedByItem = new Map();
-
-                    returns.forEach(returnRecord => {
-                        (returnRecord.items || []).forEach(item => {
-                            const itemId = Number(item.salesItemId);
-
-                            returnedByItem.set(
-                                itemId,
-                                (returnedByItem.get(itemId) || 0)
-                                + Number(item.quantity || 0)
-                            );
-                        });
-                    });
-
-                    return {
-                        ...sale,
-                        invoice: invoiceMap.get(Number(sale.id)),
-                        returns,
-                        returnedByItem
-                    };
-                })
-            );
-
-            salesRecords = salesWithReturns.sort((a, b) => {
-                return new Date(b.salesDate || 0)
-                    - new Date(a.salesDate || 0);
-            });
-
-            currentPage = 0;
-
-            updateSummary();
+            updateSummary(result.summary);
             renderTable();
 
         } catch (error) {
+            if (requestId !== loadRequestId) {
+                return;
+            }
 
             console.error("Unable to load sales returns:", error);
+
+            salesRecords = [];
+            totalPages = 0;
+            totalElements = 0;
 
             elements.tableBody.innerHTML = `
                 <tr>
@@ -278,102 +235,38 @@
                 </tr>
             `;
 
+            elements.paginationInfo.textContent =
+                "Unable to load sales records.";
+
+            elements.currentPage.textContent = "0";
+
+            elements.previousPage.disabled = true;
+            elements.nextPage.disabled = true;
+
             showMessage(error.message);
 
         } finally {
-            elements.refreshButton.disabled = false;
+            if (requestId === loadRequestId) {
+                elements.refreshButton.disabled = false;
+            }
         }
     }
 
 
-    function getSalesReturnStatus(sale) {
-        const items = sale.items || [];
-
-        if (items.length === 0) {
-            return "NOT_RETURNED";
-        }
-
-        let totalOriginalQuantity = 0;
-        let totalReturnedQuantity = 0;
-
-        items.forEach(item => {
-            const original = Number(item.quantity || 0);
-            const returned = Number(
-                sale.returnedByItem.get(Number(item.id)) || 0
-            );
-
-            totalOriginalQuantity += original;
-            totalReturnedQuantity += Math.min(returned, original);
-        });
-
-        if (totalReturnedQuantity <= 0) {
-            return "NOT_RETURNED";
-        }
-
-        if (totalReturnedQuantity >= totalOriginalQuantity) {
-            return "RETURNED";
-        }
-
-        return "PARTIAL";
-    }
-
-
-    function updateSummary() {
-        const totalReturns = salesRecords.reduce(
-            (sum, sale) => sum + sale.returns.length,
-            0
-        );
-
-        let quantity = 0;
-        let amount = 0;
-
-        salesRecords.forEach(sale => {
-            sale.returns.forEach(returnRecord => {
-                amount += Number(returnRecord.totalAmount || 0);
-
-                (returnRecord.items || []).forEach(item => {
-                    quantity += Number(item.quantity || 0);
-                });
-            });
-        });
+    function updateSummary(summary) {
+        summary = summary || {};
 
         elements.completedSalesCount.textContent =
-            salesRecords.length.toLocaleString();
+            Number(summary.completedSalesCount || 0).toLocaleString();
 
         elements.totalReturnsCount.textContent =
-            totalReturns.toLocaleString();
+            Number(summary.totalReturns || 0).toLocaleString();
 
         elements.returnedQuantity.textContent =
-            quantity.toLocaleString();
+            Number(summary.returnedQuantity || 0).toLocaleString();
 
-        elements.returnAmount.textContent = money(amount);
-    }
-
-
-    function getFilteredSales() {
-        const keyword = elements.search.value.trim().toLowerCase();
-        const filter = elements.filter.value;
-
-        return salesRecords.filter(sale => {
-
-            const status = getSalesReturnStatus(sale);
-
-            if (filter !== "ALL" && status !== filter) {
-                return false;
-            }
-
-            if (!keyword) {
-                return true;
-            }
-
-            const searchable = [
-                sale.salesNumber,
-                sale.customerName,
-                sale.invoice?.invoiceNumber
-            ].join(" ").toLowerCase();
-
-            return searchable.includes(keyword);
-        });
+        elements.returnAmount.textContent =
+            money(summary.returnAmount);
     }
 
 
@@ -403,43 +296,8 @@
     }
 
 
-    function getReturnedItemCount(sale) {
-        let count = 0;
-
-        (sale.items || []).forEach(item => {
-            count += Number(
-                sale.returnedByItem.get(Number(item.id)) || 0
-            );
-        });
-
-        return count;
-    }
-
-
-    function getOriginalItemCount(sale) {
-        return (sale.items || []).reduce(
-            (sum, item) => sum + Number(item.quantity || 0),
-            0
-        );
-    }
-
-
     function renderTable() {
-        const filtered = getFilteredSales();
-
-        const totalPages = Math.max(
-            1,
-            Math.ceil(filtered.length / PAGE_SIZE)
-        );
-
-        if (currentPage >= totalPages) {
-            currentPage = totalPages - 1;
-        }
-
-        const start = currentPage * PAGE_SIZE;
-        const pageRecords = filtered.slice(start, start + PAGE_SIZE);
-
-        if (pageRecords.length === 0) {
+        if (salesRecords.length === 0) {
             elements.tableBody.innerHTML = `
                 <tr>
                     <td colspan="8" class="table-empty">
@@ -448,12 +306,12 @@
                 </tr>
             `;
         } else {
+            elements.tableBody.innerHTML = salesRecords.map(sale => {
 
-            elements.tableBody.innerHTML = pageRecords.map(sale => {
+                const status = sale.returnStatus || "NOT_RETURNED";
 
-                const status = getSalesReturnStatus(sale);
-                const returned = getReturnedItemCount(sale);
-                const original = getOriginalItemCount(sale);
+                const returned = Number(sale.returnedQuantity || 0);
+                const original = Number(sale.soldQuantity || 0);
 
                 const fullyReturned = status === "RETURNED";
 
@@ -463,7 +321,9 @@
                         <td>
                             <div class="return-sales-number">
                                 <strong>${escapeHtml(sale.salesNumber)}</strong>
-                                <small>${escapeHtml(sale.items?.length || 0)} product lines</small>
+                                <small>
+                                    ${Number(sale.itemCount || 0)} product lines
+                                </small>
                             </div>
                         </td>
 
@@ -477,7 +337,7 @@
 
                         <td>
                             <span class="return-invoice">
-                                ${escapeHtml(sale.invoice?.invoiceNumber || "—")}
+                                ${escapeHtml(sale.invoiceNumber || "—")}
                             </span>
                         </td>
 
@@ -521,48 +381,94 @@
 
                     </tr>
                 `;
-
             }).join("");
         }
 
-        const firstRecord = filtered.length === 0 ? 0 : start + 1;
-        const lastRecord = Math.min(start + PAGE_SIZE, filtered.length);
+        const firstRecord = totalElements === 0
+            ? 0
+            : currentPage * PAGE_SIZE + 1;
+
+        const lastRecord = Math.min(
+            (currentPage + 1) * PAGE_SIZE,
+            totalElements
+        );
 
         elements.paginationInfo.textContent =
-            `Showing ${firstRecord}-${lastRecord} of ${filtered.length} sales records`;
+            `Showing ${firstRecord}-${lastRecord} of ${totalElements} sales records`;
 
-        elements.currentPage.textContent = String(currentPage + 1);
+        elements.currentPage.textContent =
+            totalPages === 0
+                ? "0"
+                : String(currentPage + 1);
 
         elements.previousPage.disabled = currentPage <= 0;
-        elements.nextPage.disabled = currentPage >= totalPages - 1;
+        elements.nextPage.disabled =
+            totalPages === 0 || currentPage >= totalPages - 1;
     }
 
 
-    function openReturnModal(sale) {
-        selectedSales = sale;
-
+    async function openReturnModal(saleRow) {
         clearFormMessage();
 
         elements.returnForm.reset();
 
-        elements.returnSalesNumber.textContent =
-            sale.salesNumber || "—";
-
-        elements.returnCustomerName.textContent =
-            sale.customerName || "—";
-
-        elements.returnInvoiceNumber.textContent =
-            sale.invoice?.invoiceNumber || "—";
-
-        elements.returnSalesAmount.textContent =
-            money(sale.totalAmount);
-
-        renderReturnItems();
-
-        updateReturnTotal();
-
         elements.returnModal.hidden = false;
         document.body.style.overflow = "hidden";
+
+        elements.returnItemsBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="table-loading">
+                    Loading sales items...
+                </td>
+            </tr>
+        `;
+
+        try {
+            const [sale, returns] = await Promise.all([
+                apiRequest(`${API.sales}/${saleRow.id}`),
+                apiRequest(`${API.salesReturns}/sales/${saleRow.id}`)
+            ]);
+
+            const returnedByItem = new Map();
+
+            (Array.isArray(returns) ? returns : []).forEach(record => {
+                (record.items || []).forEach(item => {
+                    const itemId = Number(item.salesItemId);
+
+                    returnedByItem.set(
+                        itemId,
+                        (returnedByItem.get(itemId) || 0)
+                        + Number(item.quantity || 0)
+                    );
+                });
+            });
+
+            selectedSales = {
+                ...sale,
+                invoiceNumber: saleRow.invoiceNumber,
+                returnedByItem,
+                returns
+            };
+
+            elements.returnSalesNumber.textContent =
+                sale.salesNumber || "—";
+
+            elements.returnCustomerName.textContent =
+                sale.customerName || "—";
+
+            elements.returnInvoiceNumber.textContent =
+                saleRow.invoiceNumber || "—";
+
+            elements.returnSalesAmount.textContent =
+                money(sale.totalAmount);
+
+            renderReturnItems();
+            updateReturnTotal();
+
+        } catch (error) {
+            console.error("Unable to load sales items:", error);
+            showFormMessage(error.message);
+        }
     }
 
 
@@ -639,7 +545,6 @@
 
                 </tr>
             `;
-
         }).join("");
     }
 
@@ -695,18 +600,48 @@
         document.body.style.overflow = "";
 
         selectedSales = null;
-        selectedSalesReturns = [];
+        clearFormMessage();
     }
 
 
-    function openHistoryModal(sale) {
-        const returns = sale.returns || [];
+    async function openHistoryModal(sale) {
+        elements.historyModal.hidden = false;
+        document.body.style.overflow = "hidden";
 
         elements.historyDescription.textContent =
             `${sale.salesNumber} · ${sale.customerName}`;
 
-        if (returns.length === 0) {
+        elements.historyBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="table-loading">
+                    Loading return history...
+                </td>
+            </tr>
+        `;
 
+        try {
+            const returns = await apiRequest(
+                `${API.salesReturns}/sales/${sale.id}`
+            );
+
+            renderHistory(returns);
+
+        } catch (error) {
+            console.error("Unable to load return history:", error);
+
+            elements.historyBody.innerHTML = `
+                <tr>
+                    <td colspan="6" class="return-empty">
+                        Unable to load return history.
+                    </td>
+                </tr>
+            `;
+        }
+    }
+
+
+    function renderHistory(returns) {
+        if (!Array.isArray(returns) || returns.length === 0) {
             elements.historyBody.innerHTML = `
                 <tr>
                     <td colspan="6" class="return-empty">
@@ -714,49 +649,44 @@
                     </td>
                 </tr>
             `;
-
-        } else {
-
-            elements.historyBody.innerHTML = returns.map(record => {
-
-                const itemCount = (record.items || []).reduce(
-                    (sum, item) => sum + Number(item.quantity || 0),
-                    0
-                );
-
-                return `
-                    <tr>
-
-                        <td>
-                            <strong class="history-return-number">
-                                ${escapeHtml(record.returnNumber)}
-                            </strong>
-                        </td>
-
-                        <td>${formatDate(record.returnDate)}</td>
-
-                        <td>${escapeHtml(record.invoiceNumber || "—")}</td>
-
-                        <td>
-                            <div class="history-reason">
-                                ${escapeHtml(record.reason || "—")}
-                            </div>
-                        </td>
-
-                        <td>${itemCount}</td>
-
-                        <td class="amount-cell">
-                            ${money(record.totalAmount)}
-                        </td>
-
-                    </tr>
-                `;
-
-            }).join("");
+            return;
         }
 
-        elements.historyModal.hidden = false;
-        document.body.style.overflow = "hidden";
+        elements.historyBody.innerHTML = returns.map(record => {
+
+            const itemCount = (record.items || []).reduce(
+                (sum, item) => sum + Number(item.quantity || 0),
+                0
+            );
+
+            return `
+                <tr>
+
+                    <td>
+                        <strong class="history-return-number">
+                            ${escapeHtml(record.returnNumber)}
+                        </strong>
+                    </td>
+
+                    <td>${formatDate(record.returnDate)}</td>
+
+                    <td>${escapeHtml(record.invoiceNumber || "—")}</td>
+
+                    <td>
+                        <div class="history-reason">
+                            ${escapeHtml(record.reason || "—")}
+                        </div>
+                    </td>
+
+                    <td>${itemCount}</td>
+
+                    <td class="amount-cell">
+                        ${money(record.totalAmount)}
+                    </td>
+
+                </tr>
+            `;
+        }).join("");
     }
 
 
@@ -806,12 +736,16 @@
         for (const item of selectedItems) {
 
             if (!Number.isInteger(item.quantity) || item.quantity < 1) {
-                showFormMessage("Return quantity must be a whole number greater than zero.");
+                showFormMessage(
+                    "Return quantity must be a whole number greater than zero."
+                );
                 return;
             }
 
             if (item.quantity > item.remaining) {
-                showFormMessage("Return quantity cannot exceed the remaining quantity.");
+                showFormMessage(
+                    "Return quantity cannot exceed the remaining quantity."
+                );
                 return;
             }
         }
@@ -830,7 +764,6 @@
         elements.submitReturnButton.textContent = "Submitting...";
 
         try {
-
             await apiRequest(API.salesReturns, {
                 method: "POST",
                 headers: {
@@ -850,13 +783,10 @@
             );
 
         } catch (error) {
-
             console.error("Unable to create sales return:", error);
-
             showFormMessage(error.message);
 
         } finally {
-
             isSubmitting = false;
             elements.submitReturnButton.disabled = false;
             elements.submitReturnButton.textContent = "Submit Sales Return";
@@ -866,37 +796,37 @@
 
     function bindEvents() {
 
-        elements.refreshButton.addEventListener("click", loadData);
+        elements.refreshButton.addEventListener("click", () => {
+            loadData();
+        });
 
         elements.search.addEventListener("input", () => {
-            currentPage = 0;
-            renderTable();
+            clearTimeout(searchTimer);
+
+            searchTimer = setTimeout(() => {
+                currentPage = 0;
+                loadData();
+            }, 300);
         });
 
         elements.filter.addEventListener("change", () => {
             currentPage = 0;
-            renderTable();
+            loadData();
         });
 
         elements.previousPage.addEventListener("click", () => {
             if (currentPage > 0) {
                 currentPage--;
-                renderTable();
+                loadData();
             }
         });
 
         elements.nextPage.addEventListener("click", () => {
-            const totalPages = Math.max(
-                1,
-                Math.ceil(getFilteredSales().length / PAGE_SIZE)
-            );
-
             if (currentPage < totalPages - 1) {
                 currentPage++;
-                renderTable();
+                loadData();
             }
         });
-
 
         elements.tableBody.addEventListener("click", event => {
 
@@ -924,7 +854,6 @@
                 openHistoryModal(sale);
             }
         });
-
 
         elements.returnItemsBody.addEventListener("input", event => {
 
@@ -954,12 +883,10 @@
             updateReturnTotal();
         });
 
-
         elements.returnForm.addEventListener(
             "submit",
             submitSalesReturn
         );
-
 
         document.getElementById("close-return-modal")
             .addEventListener("click", closeReturnModal);
@@ -972,7 +899,6 @@
                 element.addEventListener("click", closeReturnModal);
             });
 
-
         document.getElementById("close-history-modal")
             .addEventListener("click", closeHistoryModal);
 
@@ -983,7 +909,6 @@
             .forEach(element => {
                 element.addEventListener("click", closeHistoryModal);
             });
-
 
         document.addEventListener("keydown", event => {
 

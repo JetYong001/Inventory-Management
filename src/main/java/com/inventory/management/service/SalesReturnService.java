@@ -1,3 +1,4 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.SalesReturnRequest;
@@ -42,9 +43,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -52,6 +55,13 @@ import java.util.Set;
 public class SalesReturnService {
 
     private static final BigDecimal ZERO = BigDecimal.ZERO;
+
+    private static final Set<String> ALLOWED_STATUSES = Set.of(
+            "ALL",
+            "NOT_RETURNED",
+            "PARTIAL",
+            "RETURNED"
+    );
 
     private static final List<CustomerCreditTransactionType> APPLIED_TYPES =
             List.of(
@@ -93,6 +103,154 @@ public class SalesReturnService {
                 customerCreditTransactionRepository;
         this.inventoryService = inventoryService;
         this.businessCodeGenerator = businessCodeGenerator;
+    }
+
+    public Map<String, Object> getSalesReturnPage(
+            int page,
+            int size,
+            String keyword,
+            String status
+    ) {
+
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+
+        String safeKeyword = keyword == null
+                ? ""
+                : keyword.trim();
+
+        String safeStatus = status == null
+                ? "ALL"
+                : status.trim().toUpperCase();
+
+        if (!ALLOWED_STATUSES.contains(safeStatus)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid sales return status"
+            );
+        }
+
+        long offset = (long) safePage * safeSize;
+
+        List<Object[]> rows =
+                salesReturnRepository.findSalesReturnPage(
+                        safeKeyword,
+                        safeStatus,
+                        safeSize,
+                        offset
+                );
+
+        long totalElements =
+                salesReturnRepository.countSalesReturnPage(
+                        safeKeyword,
+                        safeStatus
+                );
+
+        int totalPages = totalElements == 0
+                ? 0
+                : (int) Math.ceil(
+                (double) totalElements / safeSize
+        );
+
+        List<Map<String, Object>> content = rows.stream()
+                .map(this::mapSalesReturnRow)
+                .toList();
+
+        Object[] summaryRow =
+                salesReturnRepository.getSalesReturnSummary();
+
+        Map<String, Object> summary = new HashMap<>();
+
+        summary.put(
+                "completedSalesCount",
+                summaryRow == null ? 0L : toLong(summaryRow[0])
+        );
+
+        summary.put(
+                "totalReturns",
+                summaryRow == null ? 0L : toLong(summaryRow[1])
+        );
+
+        summary.put(
+                "returnedQuantity",
+                summaryRow == null ? 0L : toLong(summaryRow[2])
+        );
+
+        summary.put(
+                "returnAmount",
+                summaryRow == null
+                        ? ZERO
+                        : toBigDecimal(summaryRow[3])
+        );
+
+        Map<String, Object> response = new HashMap<>();
+
+        response.put("content", content);
+        response.put("page", safePage);
+        response.put("size", safeSize);
+        response.put("totalElements", totalElements);
+        response.put("totalPages", totalPages);
+        response.put("summary", summary);
+
+        return response;
+    }
+
+    private Map<String, Object> mapSalesReturnRow(Object[] row) {
+
+        long soldQuantity = toLong(row[6]);
+        long returnedQuantity = toLong(row[7]);
+
+        String returnStatus;
+
+        if (returnedQuantity <= 0) {
+            returnStatus = "NOT_RETURNED";
+        } else if (
+                soldQuantity > 0
+                        && returnedQuantity >= soldQuantity
+        ) {
+            returnStatus = "RETURNED";
+        } else {
+            returnStatus = "PARTIAL";
+        }
+
+        Map<String, Object> item = new HashMap<>();
+
+        item.put("id", row[0]);
+        item.put("salesNumber", row[1]);
+        item.put("customerName", row[2]);
+        item.put("salesDate", row[3]);
+        item.put("invoiceNumber", row[4]);
+        item.put("itemCount", toLong(row[5]));
+        item.put("soldQuantity", soldQuantity);
+        item.put("returnedQuantity", returnedQuantity);
+        item.put("totalAmount", toBigDecimal(row[8]));
+        item.put("returnStatus", returnStatus);
+
+        return item;
+    }
+
+    private long toLong(Object value) {
+        if (value == null) {
+            return 0L;
+        }
+
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+
+        return Long.parseLong(value.toString());
+    }
+
+    private BigDecimal toBigDecimal(Object value) {
+        if (value == null) {
+            return ZERO;
+        }
+
+        if (value instanceof BigDecimal amount) {
+            return amount;
+        }
+
+        return new BigDecimal(value.toString());
     }
 
     public SalesReturnResponse createSalesReturn(
