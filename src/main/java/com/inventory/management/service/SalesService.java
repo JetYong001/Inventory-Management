@@ -1,3 +1,4 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.SalesItemRequest;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 @Service
 @Transactional
@@ -53,6 +55,8 @@ public class SalesService {
 
     public SalesResponse createSales(SalesRequest request) {
 
+        validateRequest(request);
+
         Customer customer = customerRepository.findById(request.getCustomerId())
                 .orElseThrow(() -> new CustomerNotFoundException(
                         "Customer not found with ID: " + request.getCustomerId()
@@ -64,6 +68,12 @@ public class SalesService {
             );
         }
 
+        Map<Long, Integer> requestedQuantities =
+                aggregateQuantities(request.getItems());
+
+        Map<Long, Product> lockedProducts =
+                lockAndValidateProducts(requestedQuantities);
+
         Sales sales = new Sales();
         sales.setSalesNumber(BusinessCodeGenerator.temporary());
         sales.setCustomer(customer);
@@ -73,35 +83,16 @@ public class SalesService {
 
         for (SalesItemRequest itemRequest : request.getItems()) {
 
-            Product product = productRepository.findById(itemRequest.getProductId())
-                    .orElseThrow(() -> new ProductNotFoundException(
-                            "Product not found with ID: " + itemRequest.getProductId()
-                    ));
+            Product product = lockedProducts.get(itemRequest.getProductId());
 
-            if (!Boolean.TRUE.equals(product.getActive())) {
-                throw new InvalidSalesOperationException(
-                        "Cannot sell an inactive product: "
-                                + product.getProductName()
-                );
-            }
-
-            SalesItem item = new SalesItem();
-            item.setSales(sales);
-            item.setProduct(product);
-            item.setProductCodeSnapshot(product.getProductCode());
-            item.setProductNameSnapshot(product.getProductName());
-            item.setQuantity(itemRequest.getQuantity());
-
-            BigDecimal unitPrice = product.getSellingPrice();
-            item.setUnitPrice(unitPrice);
-
-            BigDecimal subtotal = unitPrice.multiply(
-                    BigDecimal.valueOf(itemRequest.getQuantity())
+            SalesItem item = createSalesItem(
+                    sales,
+                    product,
+                    itemRequest.getQuantity()
             );
 
-            item.setSubtotal(subtotal);
             sales.getItems().add(item);
-            totalAmount = totalAmount.add(subtotal);
+            totalAmount = totalAmount.add(item.getSubtotal());
         }
 
         sales.setTotalAmount(totalAmount);
@@ -148,52 +139,44 @@ public class SalesService {
             );
         }
 
-        Map<Product, Integer> productQuantities = new LinkedHashMap<>();
+        Map<Long, Integer> requestedQuantities = new TreeMap<>();
 
         for (SalesItem item : sales.getItems()) {
 
-            Product product = item.getProduct();
+            if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new InvalidSalesOperationException(
+                        "Sales item quantity must be greater than zero"
+                );
+            }
 
-            productQuantities.merge(
-                    product,
+            requestedQuantities.merge(
+                    item.getProduct().getId(),
                     item.getQuantity(),
-                    Integer::sum
+                    Math::addExact
             );
         }
 
-        for (Map.Entry<Product, Integer> entry : productQuantities.entrySet()) {
+        Map<Long, Product> lockedProducts =
+                lockAndValidateProducts(requestedQuantities);
 
-            Product product = entry.getKey();
+        for (Map.Entry<Long, Integer> entry : requestedQuantities.entrySet()) {
 
-            if (!Boolean.TRUE.equals(product.getActive())) {
-                throw new InvalidSalesOperationException(
-                        "Cannot complete sales because product is inactive: "
-                                + product.getProductName()
-                );
-            }
+            Product product = lockedProducts.get(entry.getKey());
 
-            int requiredQuantity = entry.getValue();
+            int available = safeQuantity(product.getQuantity());
+            int required = entry.getValue();
 
-            int availableQuantity = product.getQuantity() == null
-                    ? 0
-                    : product.getQuantity();
-
-            if (availableQuantity < requiredQuantity) {
-                throw new InvalidSalesOperationException(
-                        "Insufficient stock for product: "
-                                + product.getProductName()
-                                + ". Available: "
-                                + availableQuantity
-                                + ", Required: "
-                                + requiredQuantity
-                );
+            if (available < required) {
+                throw insufficientStock(product, available, required);
             }
         }
 
-        for (Map.Entry<Product, Integer> entry : productQuantities.entrySet()) {
+        for (Map.Entry<Long, Integer> entry : requestedQuantities.entrySet()) {
+
+            Product product = lockedProducts.get(entry.getKey());
 
             inventoryService.decreaseStock(
-                    entry.getKey(),
+                    product,
                     entry.getValue(),
                     StockMovementType.SALE,
                     sales.getSalesNumber(),
@@ -227,6 +210,8 @@ public class SalesService {
 
     public SalesResponse updateSales(Long id, SalesRequest request) {
 
+        validateRequest(request);
+
         Sales sales = findSalesByIdForUpdate(id);
 
         if (sales.getStatus() != SalesStatus.DRAFT) {
@@ -246,14 +231,107 @@ public class SalesService {
             );
         }
 
+        Map<Long, Integer> requestedQuantities =
+                aggregateQuantities(request.getItems());
+
+        Map<Long, Product> lockedProducts =
+                lockAndValidateProducts(requestedQuantities);
+
         BigDecimal totalAmount = BigDecimal.ZERO;
         List<SalesItem> newItems = new ArrayList<>();
 
         for (SalesItemRequest itemRequest : request.getItems()) {
 
-            Product product = productRepository.findById(itemRequest.getProductId())
+            Product product = lockedProducts.get(itemRequest.getProductId());
+
+            SalesItem item = createSalesItem(
+                    sales,
+                    product,
+                    itemRequest.getQuantity()
+            );
+
+            newItems.add(item);
+            totalAmount = totalAmount.add(item.getSubtotal());
+        }
+
+        sales.setCustomer(customer);
+        sales.getItems().clear();
+        sales.getItems().addAll(newItems);
+        sales.setTotalAmount(totalAmount);
+
+        return convertToResponse(salesRepository.save(sales));
+    }
+
+    private void validateRequest(SalesRequest request) {
+
+        if (request == null) {
+            throw new InvalidSalesOperationException(
+                    "Sales request is required"
+            );
+        }
+
+        if (request.getCustomerId() == null) {
+            throw new InvalidSalesOperationException(
+                    "Customer ID is required"
+            );
+        }
+
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new InvalidSalesOperationException(
+                    "Sales must contain at least one item"
+            );
+        }
+
+        for (SalesItemRequest item : request.getItems()) {
+
+            if (item == null || item.getProductId() == null) {
+                throw new InvalidSalesOperationException(
+                        "Product ID is required"
+                );
+            }
+
+            if (item.getQuantity() == null || item.getQuantity() <= 0) {
+                throw new InvalidSalesOperationException(
+                        "Product quantity must be greater than zero"
+                );
+            }
+        }
+    }
+
+    private Map<Long, Integer> aggregateQuantities(
+            List<SalesItemRequest> items) {
+
+        Map<Long, Integer> quantities = new TreeMap<>();
+
+        try {
+            for (SalesItemRequest item : items) {
+                quantities.merge(
+                        item.getProductId(),
+                        item.getQuantity(),
+                        Math::addExact
+                );
+            }
+        } catch (ArithmeticException exception) {
+            throw new InvalidSalesOperationException(
+                    "Requested product quantity is too large"
+            );
+        }
+
+        return quantities;
+    }
+
+    private Map<Long, Product> lockAndValidateProducts(
+            Map<Long, Integer> requestedQuantities) {
+
+        Map<Long, Product> lockedProducts = new LinkedHashMap<>();
+
+        for (Map.Entry<Long, Integer> entry : requestedQuantities.entrySet()) {
+
+            Long productId = entry.getKey();
+
+            Product product = productRepository.findByIdForUpdate(productId)
                     .orElseThrow(() -> new ProductNotFoundException(
-                            "Product not found with ID: " + itemRequest.getProductId()
+                            "Product not found with ID: " + productId
                     ));
 
             if (!Boolean.TRUE.equals(product.getActive())) {
@@ -263,31 +341,72 @@ public class SalesService {
                 );
             }
 
-            SalesItem item = new SalesItem();
-            item.setSales(sales);
-            item.setProduct(product);
-            item.setProductCodeSnapshot(product.getProductCode());
-            item.setProductNameSnapshot(product.getProductName());
-            item.setQuantity(itemRequest.getQuantity());
+            int available = safeQuantity(product.getQuantity());
+            int required = entry.getValue();
 
-            BigDecimal unitPrice = product.getSellingPrice();
-            item.setUnitPrice(unitPrice);
+            if (available <= 0) {
+                throw new InvalidSalesOperationException(
+                        "Product is out of stock: "
+                                + product.getProductName()
+                );
+            }
 
-            BigDecimal subtotal = unitPrice.multiply(
-                    BigDecimal.valueOf(itemRequest.getQuantity())
-            );
+            if (required > available) {
+                throw insufficientStock(product, available, required);
+            }
 
-            item.setSubtotal(subtotal);
-            newItems.add(item);
-            totalAmount = totalAmount.add(subtotal);
+            lockedProducts.put(productId, product);
         }
 
-        sales.setCustomer(customer);
-        sales.getItems().clear();
-        sales.getItems().addAll(newItems);
-        sales.setTotalAmount(totalAmount);
+        return lockedProducts;
+    }
 
-        return convertToResponse(salesRepository.save(sales));
+    private SalesItem createSalesItem(
+            Sales sales,
+            Product product,
+            int quantity) {
+
+        BigDecimal unitPrice = product.getSellingPrice();
+
+        if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
+            throw new InvalidSalesOperationException(
+                    "Invalid selling price for product: "
+                            + product.getProductName()
+            );
+        }
+
+        SalesItem item = new SalesItem();
+
+        item.setSales(sales);
+        item.setProduct(product);
+        item.setProductCodeSnapshot(product.getProductCode());
+        item.setProductNameSnapshot(product.getProductName());
+        item.setQuantity(quantity);
+        item.setUnitPrice(unitPrice);
+        item.setSubtotal(
+                unitPrice.multiply(BigDecimal.valueOf(quantity))
+        );
+
+        return item;
+    }
+
+    private int safeQuantity(Integer quantity) {
+        return quantity == null ? 0 : quantity;
+    }
+
+    private InvalidSalesOperationException insufficientStock(
+            Product product,
+            int available,
+            int required) {
+
+        return new InvalidSalesOperationException(
+                "Insufficient stock for product: "
+                        + product.getProductName()
+                        + ". Available: "
+                        + available
+                        + ", Required: "
+                        + required
+        );
     }
 
     private Sales findSalesById(Long id) {
@@ -322,7 +441,8 @@ public class SalesService {
                 .stream()
                 .map(item -> {
 
-                    SalesItemResponse itemResponse = new SalesItemResponse();
+                    SalesItemResponse itemResponse =
+                            new SalesItemResponse();
 
                     itemResponse.setId(item.getId());
                     itemResponse.setProductId(item.getProduct().getId());

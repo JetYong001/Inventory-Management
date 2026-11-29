@@ -1,3 +1,4 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.SupplierRequest;
@@ -6,7 +7,6 @@ import com.inventory.management.entity.Supplier;
 import com.inventory.management.exception.SupplierNotFoundException;
 import com.inventory.management.repository.SupplierRepository;
 import com.inventory.management.util.BusinessCodeGenerator;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +45,7 @@ public class SupplierService {
 
     @Transactional(readOnly = true)
     public List<SupplierResponse> getAllSuppliers() {
+
         return supplierRepository.findAll()
                 .stream()
                 .map(this::convertToResponse)
@@ -53,13 +54,14 @@ public class SupplierService {
 
     @Transactional(readOnly = true)
     public SupplierResponse getSupplierById(Long id) {
+
         return convertToResponse(findSupplierById(id));
     }
 
     public SupplierResponse updateSupplier(
             Long id,
-            SupplierRequest request
-    ) {
+            SupplierRequest request) {
+
         Supplier supplier = findSupplierById(id);
 
         supplier.setSupplierName(request.getSupplierName());
@@ -71,13 +73,26 @@ public class SupplierService {
         return convertToResponse(supplierRepository.save(supplier));
     }
 
-    public void deleteSupplier(Long id) {
+    public SupplierResponse activateSupplier(Long id) {
+
         Supplier supplier = findSupplierById(id);
+
+        supplier.setActive(true);
+
+        return convertToResponse(supplierRepository.save(supplier));
+    }
+
+    public void deactivateSupplier(Long id) {
+
+        Supplier supplier = findSupplierById(id);
+
         supplier.setActive(false);
+
         supplierRepository.save(supplier);
     }
 
     private Supplier findSupplierById(Long id) {
+
         return supplierRepository.findById(id)
                 .orElseThrow(() -> new SupplierNotFoundException(
                         "Supplier not found with ID: " + id
@@ -85,6 +100,7 @@ public class SupplierService {
     }
 
     private SupplierResponse convertToResponse(Supplier supplier) {
+
         SupplierResponse response = new SupplierResponse();
 
         response.setId(supplier.getId());

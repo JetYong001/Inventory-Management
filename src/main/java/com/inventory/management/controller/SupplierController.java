@@ -34,18 +34,14 @@ public class SupplierController {
     @GetMapping
     public ResponseEntity<List<SupplierResponse>> getAllSuppliers() {
 
-        List<SupplierResponse> suppliers = supplierService.getAllSuppliers();
-
-        return ResponseEntity.ok(suppliers);
+        return ResponseEntity.ok(supplierService.getAllSuppliers());
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<SupplierResponse> getSupplierById(
             @PathVariable Long id) {
 
-        SupplierResponse response = supplierService.getSupplierById(id);
-
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(supplierService.getSupplierById(id));
     }
 
     @PutMapping("/{id}")
@@ -53,15 +49,34 @@ public class SupplierController {
             @PathVariable Long id,
             @Valid @RequestBody SupplierRequest request) {
 
-        SupplierResponse response = supplierService.updateSupplier(id, request);
+        return ResponseEntity.ok(
+                supplierService.updateSupplier(id, request)
+        );
+    }
 
-        return ResponseEntity.ok(response);
+    @PatchMapping("/{id}/activate")
+    public ResponseEntity<SupplierResponse> activateSupplier(
+            @PathVariable Long id) {
+
+        return ResponseEntity.ok(
+                supplierService.activateSupplier(id)
+        );
+    }
+
+    @PatchMapping("/{id}/deactivate")
+    public ResponseEntity<Void> deactivateSupplier(
+            @PathVariable Long id) {
+
+        supplierService.deactivateSupplier(id);
+
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteSupplier(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteSupplier(
+            @PathVariable Long id) {
 
-        supplierService.deleteSupplier(id);
+        supplierService.deactivateSupplier(id);
 
         return ResponseEntity.noContent().build();
     }

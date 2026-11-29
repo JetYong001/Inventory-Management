@@ -1,10 +1,6 @@
 
 "use strict";
 
-/* ========================================
-   CONFIGURATION
-======================================== */
-
 const API_BASE_URL = "";
 const PAGE_SIZE = 10;
 
@@ -18,6 +14,7 @@ let currentPage = 0;
 let editingPartner = null;
 let selectedPartner = null;
 let isSaving = false;
+let isChangingStatus = false;
 
 const elements = {
     totalPartners: document.getElementById("total-partners"),
@@ -95,13 +92,19 @@ async function apiRequest(endpoint, options = {}) {
     }
 
     if (!response.ok) {
-        const message =
+
+        let message =
             data?.message ||
             data?.error ||
-            data ||
-            response.statusText;
+            data?.detail;
 
-        throw new Error(`${response.status}: ${message}`);
+        if (!message && typeof data === "string") {
+            message = data;
+        }
+
+        throw new Error(
+            `${response.status}: ${message || response.statusText}`
+        );
     }
 
     return data;
@@ -109,13 +112,17 @@ async function apiRequest(endpoint, options = {}) {
 
 
 async function loadSuppliers() {
+
     const result = await apiRequest("/api/suppliers");
+
     return Array.isArray(result) ? result : [];
 }
 
 
 async function loadCustomers() {
+
     const result = await apiRequest("/api/customers");
+
     return Array.isArray(result) ? result : [];
 }
 
@@ -139,32 +146,12 @@ async function initializePartners() {
         </tr>
     `;
 
-    const results = await Promise.allSettled([
-        loadSuppliers(),
-        loadCustomers()
-    ]);
+    try {
 
-    let hasError = false;
+        await reloadPartners();
 
-    if (results[0].status === "fulfilled") {
-        suppliers = results[0].value;
-    } else {
-        hasError = true;
-        showPageMessage(
-            `Unable to load suppliers: ${results[0].reason.message}`
-        );
-    }
+    } catch (error) {
 
-    if (results[1].status === "fulfilled") {
-        customers = results[1].value;
-    } else {
-        hasError = true;
-        showPageMessage(
-            `Unable to load customers: ${results[1].reason.message}`
-        );
-    }
-
-    if (hasError && results.every(result => result.status === "rejected")) {
         elements.tableBody.innerHTML = `
             <tr>
                 <td colspan="6" class="table-empty">
@@ -172,12 +159,9 @@ async function initializePartners() {
                 </td>
             </tr>
         `;
-        return;
-    }
 
-    rebuildPartners();
-    updateSummary();
-    renderPartners();
+        showPageMessage(error.message);
+    }
 }
 
 
@@ -213,7 +197,9 @@ function bindEvents() {
     });
 
     document.querySelectorAll(".partner-tab").forEach(tab => {
+
         tab.addEventListener("click", () => {
+
             activeTab = tab.dataset.tab;
             currentPage = 0;
 
@@ -229,6 +215,7 @@ function bindEvents() {
     });
 
     elements.previousPage.addEventListener("click", () => {
+
         if (currentPage > 0) {
             currentPage--;
             renderPartners();
@@ -236,6 +223,7 @@ function bindEvents() {
     });
 
     elements.nextPage.addEventListener("click", () => {
+
         const totalPages = Math.ceil(
             getFilteredPartners().length / PAGE_SIZE
         );
@@ -249,15 +237,21 @@ function bindEvents() {
     elements.tableBody.addEventListener("click", handleTableAction);
 
     elements.closeDetails.addEventListener("click", closeDetailsModal);
-    elements.closeDetailsButton.addEventListener("click", closeDetailsModal);
+
+    elements.closeDetailsButton.addEventListener(
+        "click",
+        closeDetailsModal
+    );
 
     elements.detailsModal.addEventListener("click", event => {
+
         if (event.target.matches("[data-close-details]")) {
             closeDetailsModal();
         }
     });
 
     elements.editFromDetails.addEventListener("click", () => {
+
         if (!selectedPartner) return;
 
         const partner = selectedPartner;
@@ -267,7 +261,9 @@ function bindEvents() {
     });
 
     document.addEventListener("keydown", event => {
+
         if (event.key === "Escape") {
+
             if (!elements.modal.hidden) {
                 closePartnerModal();
             }
@@ -310,10 +306,17 @@ function updateSummary() {
         partner => partner.active === true
     ).length;
 
-    elements.totalPartners.textContent = partners.length.toLocaleString();
-    elements.totalSuppliers.textContent = suppliers.length.toLocaleString();
-    elements.totalCustomers.textContent = customers.length.toLocaleString();
-    elements.activePartners.textContent = activeCount.toLocaleString();
+    elements.totalPartners.textContent =
+        partners.length.toLocaleString();
+
+    elements.totalSuppliers.textContent =
+        suppliers.length.toLocaleString();
+
+    elements.totalCustomers.textContent =
+        customers.length.toLocaleString();
+
+    elements.activePartners.textContent =
+        activeCount.toLocaleString();
 
     elements.allTabCount.textContent = partners.length;
     elements.supplierTabCount.textContent = suppliers.length;
@@ -382,6 +385,7 @@ function renderPartners() {
     );
 
     if (visiblePartners.length === 0) {
+
         elements.tableBody.innerHTML = `
             <tr>
                 <td colspan="6" class="table-empty">
@@ -389,7 +393,9 @@ function renderPartners() {
                 </td>
             </tr>
         `;
+
     } else {
+
         elements.tableBody.innerHTML = visiblePartners
             .map(renderPartnerRow)
             .join("");
@@ -405,6 +411,7 @@ function renderPartners() {
         totalPages === 0 ? "0" : `${currentPage + 1} / ${totalPages}`;
 
     elements.previousPage.disabled = currentPage === 0;
+
     elements.nextPage.disabled =
         totalPages === 0 || currentPage >= totalPages - 1;
 }
@@ -415,13 +422,20 @@ function renderPartnerRow(partner) {
     const typeLabel =
         partner.partnerType === "supplier" ? "Supplier" : "Customer";
 
-    const statusLabel =
-        partner.active === true ? "Active" : "Inactive";
+    const isActive = partner.active === true;
+
+    const statusLabel = isActive ? "Active" : "Inactive";
+
+    const statusAction = isActive ? "deactivate" : "activate";
+
+    const statusActionLabel = isActive ? "Deactivate" : "Activate";
 
     return `
         <tr>
+
             <td>
                 <div class="partner-name-cell">
+
                     <div class="partner-avatar">
                         ${escapeHTML(getInitial(partner.partnerName))}
                     </div>
@@ -430,6 +444,7 @@ function renderPartnerRow(partner) {
                         <strong>${escapeHTML(partner.partnerName)}</strong>
                         <span>${escapeHTML(partner.partnerCode || "—")}</span>
                     </div>
+
                 </div>
             </td>
 
@@ -444,13 +459,14 @@ function renderPartnerRow(partner) {
             <td>${escapeHTML(partner.email || "—")}</td>
 
             <td>
-                <span class="status-badge ${partner.active ? "active" : "inactive"}">
+                <span class="status-badge ${isActive ? "active" : "inactive"}">
                     ${statusLabel}
                 </span>
             </td>
 
             <td>
                 <div class="action-buttons">
+
                     <button type="button"
                             class="table-action"
                             data-action="view"
@@ -466,8 +482,18 @@ function renderPartnerRow(partner) {
                             data-id="${partner.id}">
                         Edit
                     </button>
+
+                    <button type="button"
+                            class="table-action"
+                            data-action="${statusAction}"
+                            data-type="${partner.partnerType}"
+                            data-id="${partner.id}">
+                        ${statusActionLabel}
+                    </button>
+
                 </div>
             </td>
+
         </tr>
     `;
 }
@@ -499,10 +525,66 @@ function handleTableAction(event) {
 
     if (action === "view") {
         openDetailsModal(partner);
+        return;
     }
 
     if (action === "edit") {
         openPartnerModal(partner);
+        return;
+    }
+
+    if (action === "activate" || action === "deactivate") {
+        changePartnerStatus(partner, action, button);
+    }
+}
+
+
+/* ========================================
+   ACTIVE / INACTIVE
+======================================== */
+
+async function changePartnerStatus(partner, action, button) {
+
+    if (isChangingStatus) return;
+
+    const isActivating = action === "activate";
+
+    const actionText = isActivating ? "activate" : "deactivate";
+
+    const confirmed = window.confirm(
+        `Are you sure you want to ${actionText} "${partner.partnerName}"?`
+    );
+
+    if (!confirmed) return;
+
+    const endpoint = partner.partnerType === "supplier"
+        ? `/api/suppliers/${partner.id}/${action}`
+        : `/api/customers/${partner.id}/${action}`;
+
+    isChangingStatus = true;
+    button.disabled = true;
+    button.textContent = "Updating...";
+
+    try {
+
+        await apiRequest(endpoint, {
+            method: "PATCH"
+        });
+
+        await reloadPartners();
+
+        showPageMessage(
+            `${partner.partnerType === "supplier" ? "Supplier" : "Customer"} ${isActivating ? "activated" : "deactivated"} successfully.`
+        );
+
+    } catch (error) {
+
+        showPageMessage(error.message);
+
+    } finally {
+
+        isChangingStatus = false;
+
     }
 }
 
@@ -516,6 +598,7 @@ function openPartnerModal(partner = null) {
     editingPartner = partner;
 
     elements.form.reset();
+
     elements.formMessage.textContent = "";
     elements.formMessage.classList.remove("show");
 
@@ -524,6 +607,7 @@ function openPartnerModal(partner = null) {
     if (partner) {
 
         elements.modalTitle.textContent = "Edit Partner";
+
         elements.modalDescription.textContent =
             "Update the business partner information.";
 
@@ -538,13 +622,14 @@ function openPartnerModal(partner = null) {
     } else {
 
         elements.modalTitle.textContent = "Add Partner";
+
         elements.modalDescription.textContent =
             "Enter the information for your new business partner.";
 
         elements.partnerType.disabled = false;
-        elements.partnerType.value = activeTab === "all"
-            ? "supplier"
-            : activeTab;
+
+        elements.partnerType.value =
+            activeTab === "all" ? "supplier" : activeTab;
     }
 
     elements.saveButton.textContent = partner
@@ -563,6 +648,10 @@ function closePartnerModal() {
     elements.form.reset();
 
     elements.partnerType.disabled = false;
+
+    elements.formMessage.textContent = "";
+    elements.formMessage.classList.remove("show");
+
     editingPartner = null;
 }
 
@@ -632,21 +721,24 @@ async function savePartner(event) {
         ? `${endpoint}/${editingPartner.id}`
         : endpoint;
 
+    const wasEditing = Boolean(editingPartner);
+
     isSaving = true;
+
     elements.saveButton.disabled = true;
     elements.saveButton.textContent = "Saving...";
 
     try {
 
         await apiRequest(requestUrl, {
-            method: editingPartner ? "PUT" : "POST",
+            method: wasEditing ? "PUT" : "POST",
             body: JSON.stringify(payload)
         });
 
-        const wasEditing = Boolean(editingPartner);
-
         elements.modal.hidden = true;
         elements.form.reset();
+
+        elements.partnerType.disabled = false;
         editingPartner = null;
 
         await reloadPartners();
@@ -666,9 +758,8 @@ async function savePartner(event) {
         isSaving = false;
         elements.saveButton.disabled = false;
 
-        elements.saveButton.textContent = editingPartner
-            ? "Update Partner"
-            : "Save Partner";
+        elements.saveButton.textContent =
+            editingPartner ? "Update Partner" : "Save Partner";
     }
 }
 
@@ -699,11 +790,14 @@ function openDetailsModal(partner) {
         partner.partnerName || "—";
 
     const typeElement = document.getElementById("details-type");
+
     typeElement.textContent = typeLabel;
     typeElement.className = `type-badge ${partner.partnerType}`;
 
     const statusElement = document.getElementById("details-status");
+
     statusElement.textContent = statusLabel;
+
     statusElement.className =
         `status-badge ${partner.active ? "active" : "inactive"}`;
 
@@ -733,6 +827,7 @@ function openDetailsModal(partner) {
 
 
 function closeDetailsModal() {
+
     elements.detailsModal.hidden = true;
     selectedPartner = null;
 }
@@ -773,6 +868,7 @@ function getInitial(value) {
 
 
 function capitalize(value) {
+
     return value.charAt(0).toUpperCase() + value.slice(1);
 }
 

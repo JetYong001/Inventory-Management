@@ -13,7 +13,6 @@
 
     let salesOrders = [];
     let customers = [];
-
     let currentPage = 0;
 
     let selectedCustomer = null;
@@ -21,11 +20,9 @@
 
     let editingOrderId = null;
     let isSaving = false;
-
     let productSearchToken = 0;
 
     const elements = {
-
         totalOrders: document.getElementById("total-orders"),
         draftOrders: document.getElementById("draft-orders"),
         completedOrders: document.getElementById("completed-orders"),
@@ -35,7 +32,6 @@
 
         search: document.getElementById("order-search"),
         statusFilter: document.getElementById("status-filter"),
-
         tableBody: document.getElementById("orders-table-body"),
 
         paginationInfo: document.getElementById("pagination-info"),
@@ -67,18 +63,15 @@
         itemCount: document.getElementById("item-count"),
         totalQuantity: document.getElementById("total-quantity"),
         grandTotal: document.getElementById("grand-total"),
-
         stockWarning: document.getElementById("stock-warning"),
 
         detailsModal: document.getElementById("details-modal"),
         detailsTitle: document.getElementById("details-title"),
         detailsDescription: document.getElementById("details-description"),
-
         detailsCustomer: document.getElementById("details-customer"),
         detailsDate: document.getElementById("details-date"),
         detailsStatus: document.getElementById("details-status"),
         detailsNumber: document.getElementById("details-number"),
-
         detailsItemsBody: document.getElementById("details-items-body"),
         detailsTotal: document.getElementById("details-total"),
 
@@ -86,27 +79,17 @@
         closeDetailsButton: document.getElementById("close-details-button")
     };
 
-
-    /* ========================================
-       API
-    ======================================== */
-
     async function apiRequest(endpoint, options = {}) {
 
         const response = await fetch(endpoint, {
-
             ...options,
-
             headers: {
                 Accept: "application/json",
-
                 ...(options.body ? {
                     "Content-Type": "application/json"
                 } : {}),
-
                 ...(options.headers || {})
             }
-
         });
 
         const responseText = await response.text();
@@ -114,17 +97,14 @@
         let data = null;
 
         if (responseText) {
-
             try {
                 data = JSON.parse(responseText);
             } catch {
                 data = responseText;
             }
-
         }
 
         if (!response.ok) {
-
             const message =
                 data?.message ||
                 data?.error ||
@@ -133,43 +113,34 @@
                 "Request failed";
 
             throw new Error(`${response.status}: ${message}`);
-
         }
 
         return data;
-
     }
-
 
     async function loadSalesOrders() {
 
         const result = await apiRequest(API.sales);
 
         return Array.isArray(result) ? result : [];
-
     }
-
 
     async function loadCustomers() {
 
         const result = await apiRequest(API.customers);
 
         return Array.isArray(result) ? result : [];
-
     }
-
 
     async function searchProducts(keyword) {
 
         const params = new URLSearchParams({
-
-            keyword: keyword,
+            keyword,
             active: "true",
             page: "0",
             size: "10",
             sortBy: "productName",
             direction: "asc"
-
         });
 
         const result = await apiRequest(
@@ -183,26 +154,13 @@
         return Array.isArray(result?.content)
             ? result.content
             : [];
-
     }
-
 
     async function loadProductById(productId) {
-
         return apiRequest(`${API.products}/${productId}`);
-
     }
 
-
-    /* ========================================
-       INITIALIZATION
-    ======================================== */
-
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializeOrders
-    );
-
+    document.addEventListener("DOMContentLoaded", initializeOrders);
 
     async function initializeOrders() {
 
@@ -217,18 +175,13 @@
         `;
 
         const results = await Promise.allSettled([
-
             loadSalesOrders(),
             loadCustomers()
-
         ]);
 
         if (results[0].status === "fulfilled") {
-
             salesOrders = results[0].value;
-
         } else {
-
             showPageMessage(
                 `Unable to load sales orders: ${results[0].reason.message}`
             );
@@ -240,42 +193,27 @@
                     </td>
                 </tr>
             `;
-
             return;
-
         }
 
-
         if (results[1].status === "fulfilled") {
-
             customers = results[1].value;
-
         } else {
-
             customers = [];
-
             showPageMessage(
                 `Unable to load customers: ${results[1].reason.message}`
             );
-
         }
 
         updateSummary();
         renderOrders();
-
     }
-
-
-    /* ========================================
-       EVENTS
-    ======================================== */
 
     function bindEvents() {
 
         elements.addButton.addEventListener("click", () => {
             openOrderModal();
         });
-
 
         elements.closeOrderModal.addEventListener(
             "click",
@@ -287,89 +225,54 @@
             closeOrderModal
         );
 
-
         elements.orderModal.addEventListener("click", event => {
-
             if (event.target.matches("[data-close-order-modal]")) {
                 closeOrderModal();
             }
-
         });
 
-
-        elements.orderForm.addEventListener(
-            "submit",
-            saveOrder
-        );
-
+        elements.orderForm.addEventListener("submit", saveOrder);
 
         elements.search.addEventListener("input", () => {
-
             currentPage = 0;
             renderOrders();
-
         });
-
 
         elements.statusFilter.addEventListener("change", () => {
-
             currentPage = 0;
             renderOrders();
-
         });
-
 
         elements.previousPage.addEventListener("click", () => {
-
             if (currentPage > 0) {
-
                 currentPage--;
                 renderOrders();
-
             }
-
         });
 
-
         elements.nextPage.addEventListener("click", () => {
-
             const totalPages = Math.ceil(
                 getFilteredOrders().length / PAGE_SIZE
             );
 
             if (currentPage < totalPages - 1) {
-
                 currentPage++;
                 renderOrders();
-
             }
-
         });
-
 
         elements.tableBody.addEventListener(
             "click",
             handleTableAction
         );
 
-
         elements.customerSearch.addEventListener("input", () => {
-
-            renderCustomerResults(
-                elements.customerSearch.value
-            );
-
+            renderCustomerResults(elements.customerSearch.value);
         });
-
 
         elements.customerSearch.addEventListener("focus", () => {
-
-            renderCustomerResults(
-                elements.customerSearch.value
-            );
-
+            renderCustomerResults(elements.customerSearch.value);
         });
-
 
         elements.customerResults.addEventListener("click", event => {
 
@@ -377,47 +280,30 @@
 
             if (!button) return;
 
-            const customerId = Number(button.dataset.customerId);
-
             const customer = customers.find(
-                item => Number(item.id) === customerId
+                item => Number(item.id) === Number(button.dataset.customerId)
             );
 
             if (customer) {
                 selectCustomer(customer);
             }
-
         });
 
-
         elements.selectedCustomer.addEventListener("click", event => {
-
             if (event.target.closest("[data-clear-customer]")) {
                 clearCustomerSelection();
             }
-
         });
-
 
         elements.productSearch.addEventListener("input", () => {
-
-            handleProductSearch(
-                elements.productSearch.value
-            );
-
+            handleProductSearch(elements.productSearch.value);
         });
-
 
         elements.productSearch.addEventListener("focus", () => {
-
             if (elements.productSearch.value.trim()) {
-                handleProductSearch(
-                    elements.productSearch.value
-                );
+                handleProductSearch(elements.productSearch.value);
             }
-
         });
-
 
         elements.productResults.addEventListener("click", event => {
 
@@ -425,38 +311,40 @@
 
             if (!button) return;
 
-            const productId = Number(button.dataset.productId);
-
-            addProductFromSearch(productId);
-
+            addProductFromSearch(Number(button.dataset.productId));
         });
-
 
         elements.itemsBody.addEventListener("change", event => {
 
-            const quantityInput = event.target.closest(
-                "[data-quantity-index]"
-            );
+            const input = event.target.closest("[data-quantity-index]");
 
-            if (!quantityInput) return;
+            if (!input) return;
 
-            const index = Number(
-                quantityInput.dataset.quantityIndex
-            );
+            const index = Number(input.dataset.quantityIndex);
+            const item = selectedItems[index];
 
-            const quantity = Math.max(
-                1,
-                Number.parseInt(quantityInput.value, 10) || 1
-            );
+            if (!item) return;
 
-            if (!selectedItems[index]) return;
+            const quantity = Number.parseInt(input.value, 10);
 
-            selectedItems[index].quantity = quantity;
+            if (!Number.isInteger(quantity) || quantity < 1) {
+                showFormMessage("Quantity must be at least 1.");
+                renderOrderItems();
+                return;
+            }
 
+            if (quantity > item.availableStock) {
+                showFormMessage(
+                    `Insufficient stock for ${item.productName}. Available: ${item.availableStock}.`
+                );
+                renderOrderItems();
+                return;
+            }
+
+            clearFormMessage();
+            item.quantity = quantity;
             renderOrderItems();
-
         });
-
 
         elements.itemsBody.addEventListener("click", event => {
 
@@ -464,14 +352,13 @@
 
             if (!button) return;
 
-            const index = Number(button.dataset.removeIndex);
-
-            selectedItems.splice(index, 1);
+            selectedItems.splice(
+                Number(button.dataset.removeIndex),
+                1
+            );
 
             renderOrderItems();
-
         });
-
 
         elements.closeDetails.addEventListener(
             "click",
@@ -483,34 +370,24 @@
             closeDetailsModal
         );
 
-
         elements.detailsModal.addEventListener("click", event => {
-
             if (event.target.matches("[data-close-details]")) {
                 closeDetailsModal();
             }
-
         });
-
 
         document.addEventListener("click", event => {
 
             if (!event.target.closest("#customer-search") &&
                 !event.target.closest("#customer-results")) {
-
                 hideCustomerResults();
-
             }
 
             if (!event.target.closest("#product-search") &&
                 !event.target.closest("#product-results")) {
-
                 hideProductResults();
-
             }
-
         });
-
 
         document.addEventListener("keydown", event => {
 
@@ -523,15 +400,8 @@
             if (!elements.detailsModal.hidden) {
                 closeDetailsModal();
             }
-
         });
-
     }
-
-
-    /* ========================================
-       SUMMARY
-    ======================================== */
 
     function updateSummary() {
 
@@ -544,9 +414,7 @@
         );
 
         const revenue = completedOrders.reduce(
-            (total, order) => {
-                return total + Number(order.totalAmount || 0);
-            },
+            (total, order) => total + Number(order.totalAmount || 0),
             0
         );
 
@@ -559,26 +427,15 @@
         elements.completedOrders.textContent =
             completedOrders.length.toLocaleString("en-MY");
 
-        elements.salesRevenue.textContent =
-            formatCurrency(revenue);
-
+        elements.salesRevenue.textContent = formatCurrency(revenue);
     }
-
-
-    /* ========================================
-       ORDER SEARCH AND FILTER
-    ======================================== */
 
     function getFilteredOrders() {
 
-        const keyword = elements.search.value
-            .trim()
-            .toLowerCase();
-
+        const keyword = elements.search.value.trim().toLowerCase();
         const status = elements.statusFilter.value;
 
         return [...salesOrders]
-
             .filter(order => {
 
                 if (status !== "ALL" && order.status !== status) {
@@ -601,39 +458,28 @@
 
                 const productMatch = (order.items || []).some(item => {
 
-                    const productCode = String(
+                    const code = String(
                         item.productCode || ""
                     ).toLowerCase();
 
-                    const productName = String(
+                    const name = String(
                         item.productName || ""
                     ).toLowerCase();
 
-                    return productCode.includes(keyword) ||
-                        productName.includes(keyword);
-
+                    return code.includes(keyword) ||
+                        name.includes(keyword);
                 });
 
                 return orderNumber.includes(keyword) ||
                     customerName.includes(keyword) ||
                     customerId.includes(keyword) ||
                     productMatch;
-
             })
-
             .sort((a, b) => {
-
                 return new Date(b.salesDate || 0) -
                     new Date(a.salesDate || 0);
-
             });
-
     }
-
-
-    /* ========================================
-       RENDER ORDERS
-    ======================================== */
 
     function renderOrders() {
 
@@ -654,9 +500,7 @@
             start + PAGE_SIZE
         );
 
-
         if (pageOrders.length === 0) {
-
             elements.tableBody.innerHTML = `
                 <tr>
                     <td colspan="7" class="table-empty">
@@ -664,15 +508,11 @@
                     </td>
                 </tr>
             `;
-
         } else {
-
             elements.tableBody.innerHTML = pageOrders
                 .map(renderOrderRow)
                 .join("");
-
         }
-
 
         elements.paginationInfo.textContent =
             filtered.length === 0
@@ -682,37 +522,27 @@
                     filtered.length
                 )} of ${filtered.length} orders`;
 
-
         elements.currentPage.textContent =
             totalPages === 0
                 ? "0"
                 : `${currentPage + 1} / ${totalPages}`;
 
-
-        elements.previousPage.disabled =
-            currentPage <= 0;
-
-        elements.nextPage.disabled =
-            currentPage >= totalPages - 1;
-
+        elements.previousPage.disabled = currentPage <= 0;
+        elements.nextPage.disabled = currentPage >= totalPages - 1;
     }
-
 
     function renderOrderRow(order) {
 
         const items = order.items || [];
 
         const totalQuantity = items.reduce(
-            (total, item) => {
-                return total + Number(item.quantity || 0);
-            },
+            (total, item) => total + Number(item.quantity || 0),
             0
         );
 
         const status = String(
             order.status || "DRAFT"
         ).toLowerCase();
-
 
         let actions = `
             <button class="table-action"
@@ -723,9 +553,7 @@
             </button>
         `;
 
-
         if (order.status === "DRAFT") {
-
             actions += `
                 <button class="table-action"
                         type="button"
@@ -748,100 +576,56 @@
                     Cancel
                 </button>
             `;
-
         }
 
-
         return `
-
             <tr>
-
                 <td>
-
                     <div class="order-number">
-
                         <strong>
                             ${escapeHTML(order.salesNumber || "—")}
                         </strong>
-
-                        <small>
-                            ID: ${escapeHTML(order.id)}
-                        </small>
-
                     </div>
-
                 </td>
 
-
                 <td>
-
                     <div class="customer-cell">
-
                         <strong>
                             ${escapeHTML(order.customerName || "—")}
                         </strong>
-
                         <small>
                             Customer #${escapeHTML(order.customerId || "—")}
                         </small>
-
                     </div>
-
                 </td>
 
-
                 <td>
-
                     <div class="item-cell">
-
-                        <strong>
-                            ${items.length} Products
-                        </strong>
-
-                        <small>
-                            ${totalQuantity} Units
-                        </small>
-
+                        <strong>${items.length} Products</strong>
+                        <small>${totalQuantity} Units</small>
                     </div>
-
                 </td>
 
-
-                <td>
-                    ${formatDateTime(order.salesDate)}
-                </td>
-
+                <td>${formatDateTime(order.salesDate)}</td>
 
                 <td class="amount-cell">
                     ${formatCurrency(order.totalAmount)}
                 </td>
 
-
                 <td>
-
                     <span class="status-badge ${status}">
                         ${escapeHTML(order.status || "DRAFT")}
                     </span>
-
                 </td>
-
 
                 <td>
                     <div class="order-actions">
                         ${actions}
                     </div>
                 </td>
-
             </tr>
-
         `;
-
     }
-
-
-    /* ========================================
-       TABLE ACTIONS
-    ======================================== */
 
     async function handleTableAction(event) {
 
@@ -858,62 +642,40 @@
 
         if (!order) return;
 
-
         if (action === "view") {
-
             openDetailsModal(order);
-
             return;
-
         }
-
 
         if (action === "edit") {
-
-            if (order.status !== "DRAFT") return;
-
-            await openOrderModal(order);
-
+            if (order.status === "DRAFT") {
+                await openOrderModal(order);
+            }
             return;
-
         }
-
 
         if (action === "complete") {
-
             await completeOrder(id);
-
             return;
-
         }
-
 
         if (action === "cancel") {
-
             await cancelOrder(id);
-
         }
-
     }
-
 
     async function completeOrder(id) {
 
-        const confirmed = window.confirm(
-            "Complete this sales order?\n\n" +
-            "The backend will deduct stock and generate the sales invoice."
-        );
-
-        if (!confirmed) return;
-
+        if (!window.confirm(
+            "Complete this sales order?\n\nThe backend will deduct stock and generate the sales invoice."
+        )) {
+            return;
+        }
 
         try {
-
             await apiRequest(
                 `${API.sales}/${id}/complete`,
-                {
-                    method: "PATCH"
-                }
+                { method: "PATCH" }
             );
 
             await reloadOrders();
@@ -922,34 +684,25 @@
                 "Sales order completed successfully. Stock has been updated and the sales invoice has been generated.",
                 "success"
             );
-
         } catch (error) {
-
             showPageMessage(
                 `Unable to complete sales order: ${error.message}`
             );
-
         }
-
     }
-
 
     async function cancelOrder(id) {
 
-        const confirmed = window.confirm(
+        if (!window.confirm(
             "Are you sure you want to cancel this draft sales order?"
-        );
-
-        if (!confirmed) return;
-
+        )) {
+            return;
+        }
 
         try {
-
             await apiRequest(
                 `${API.sales}/${id}/cancel`,
-                {
-                    method: "PATCH"
-                }
+                { method: "PATCH" }
             );
 
             await reloadOrders();
@@ -958,21 +711,12 @@
                 "Sales order cancelled successfully.",
                 "success"
             );
-
         } catch (error) {
-
             showPageMessage(
                 `Unable to cancel sales order: ${error.message}`
             );
-
         }
-
     }
-
-
-    /* ========================================
-       CREATE / EDIT MODAL
-    ======================================== */
 
     async function openOrderModal(order = null) {
 
@@ -984,111 +728,68 @@
         elements.orderForm.reset();
 
         clearFormMessage();
-
         hideCustomerResults();
         hideProductResults();
 
         elements.customerSearch.disabled = false;
-
         elements.productSearch.disabled = false;
 
         elements.productSearch.placeholder =
             "Search product name or product code...";
 
-
         if (order) {
 
-            elements.orderModalTitle.textContent =
-                "Edit Sales Order";
-
+            elements.orderModalTitle.textContent = "Edit Sales Order";
             elements.orderModalDescription.textContent =
                 `Update draft ${order.salesNumber || ""}.`;
 
-            elements.saveButton.textContent =
-                "Update Sales Order";
+            elements.saveButton.textContent = "Update Sales Order";
 
-
-            const existingCustomer = customers.find(
+            selectedCustomer = customers.find(
                 customer =>
                     Number(customer.id) === Number(order.customerId)
-            );
-
-
-            selectedCustomer = existingCustomer || {
-
+            ) || {
                 id: order.customerId,
                 customerName: order.customerName,
                 customerCode: "",
                 active: false
-
             };
 
-
             selectedItems = await Promise.all(
-
                 (order.items || []).map(async item => {
 
+                    const product = await loadProductById(item.productId);
+
+                    return {
+                        productId: Number(item.productId),
+                        productCode: product.productCode,
+                        productName: product.productName,
+                        quantity: Number(item.quantity || 1),
+                        unitPrice: Number(
+                            product.sellingPrice || item.unitPrice || 0
+                        ),
+                        availableStock: Number(product.quantity || 0)
+                    };
+                }).map(async promise => {
                     try {
-
-                        const product = await loadProductById(
-                            item.productId
-                        );
-
-                        return {
-
-                            productId: item.productId,
-
-                            productCode: product.productCode,
-                            productName: product.productName,
-
-                            quantity: Number(item.quantity || 1),
-
-                            unitPrice: Number(
-                                product.sellingPrice || item.unitPrice || 0
-                            ),
-
-                            availableStock: Number(
-                                product.quantity || 0
-                            )
-
-                        };
-
+                        return await promise;
                     } catch {
-
-                        return {
-
-                            productId: item.productId,
-
-                            productCode: item.productCode,
-                            productName: item.productName,
-
-                            quantity: Number(item.quantity || 1),
-
-                            unitPrice: Number(item.unitPrice || 0),
-
-                            availableStock: null
-
-                        };
-
+                        return null;
                     }
-
                 })
-
             );
+
+            selectedItems = selectedItems.filter(Boolean);
 
         } else {
 
-            elements.orderModalTitle.textContent =
-                "Create Sales Order";
+            elements.orderModalTitle.textContent = "Create Sales Order";
 
             elements.orderModalDescription.textContent =
                 "Select a customer and add products to your order.";
 
-            elements.saveButton.textContent =
-                "Save Draft Order";
-
+            elements.saveButton.textContent = "Save Draft Order";
         }
-
 
         renderSelectedCustomer();
         renderOrderItems();
@@ -1097,9 +798,7 @@
         elements.customerSearch.value = "";
 
         elements.orderModal.hidden = false;
-
     }
-
 
     function closeOrderModal() {
 
@@ -1107,24 +806,16 @@
 
         selectedCustomer = null;
         selectedItems = [];
-
         editingOrderId = null;
 
         elements.orderForm.reset();
 
         clearFormMessage();
-
         hideCustomerResults();
         hideProductResults();
 
         elements.customerSearch.disabled = false;
-
     }
-
-
-    /* ========================================
-       CUSTOMER SEARCH
-    ======================================== */
 
     function renderCustomerResults(keyword) {
 
@@ -1133,140 +824,95 @@
             return;
         }
 
-
         const search = String(keyword || "")
             .trim()
             .toLowerCase();
 
-
         const matches = customers
-
             .filter(customer => customer.active === true)
-
             .filter(customer => {
 
                 if (!search) return true;
 
                 return [
-
                     customer.customerName,
                     customer.customerCode,
                     customer.phone,
                     customer.email
-
-                ].some(value => {
-
-                    return String(value || "")
-                        .toLowerCase()
-                        .includes(search);
-
-                });
-
+                ].some(value =>
+                    String(value || "").toLowerCase().includes(search)
+                );
             })
-
             .slice(0, 10);
 
-
         if (matches.length === 0) {
-
             elements.customerResults.innerHTML = `
                 <div class="autocomplete-empty">
                     No active customers found.
                 </div>
             `;
-
         } else {
-
             elements.customerResults.innerHTML = matches
                 .map(customer => `
-
                     <button type="button"
                             class="autocomplete-option"
                             data-customer-id="${customer.id}">
-
                         <span class="autocomplete-option-main">
-
                             <strong>
                                 ${escapeHTML(customer.customerName)}
                             </strong>
-
                             <small>
                                 ${escapeHTML(customer.customerCode || "No code")}
                                 ·
                                 ${escapeHTML(customer.phone || "No phone")}
                             </small>
-
                         </span>
-
                         <span class="autocomplete-option-side">
-
                             <small>
                                 ${escapeHTML(customer.email || "")}
                             </small>
-
                         </span>
-
                     </button>
-
                 `)
                 .join("");
-
         }
 
-
         elements.customerResults.classList.add("is-visible");
-
     }
-
 
     function selectCustomer(customer) {
 
-        if (customer.active !== true) {
-            return;
-        }
+        if (customer.active !== true) return;
 
         selectedCustomer = customer;
 
         elements.customerSearch.value = "";
-
         elements.customerSearch.disabled = true;
 
         hideCustomerResults();
-
         renderSelectedCustomer();
-
     }
-
 
     function renderSelectedCustomer() {
 
         if (!selectedCustomer) {
-
             elements.selectedCustomer.hidden = true;
-
             elements.selectedCustomer.innerHTML = "";
-
             return;
-
         }
-
 
         elements.selectedCustomer.hidden = false;
 
         elements.selectedCustomer.innerHTML = `
-
             <div class="selected-record-main">
-
                 <strong>
                     ${escapeHTML(selectedCustomer.customerName)}
                 </strong>
-
                 <small>
                     ${escapeHTML(selectedCustomer.customerCode || "Customer")}
                     ·
                     ${escapeHTML(selectedCustomer.phone || "No phone")}
                 </small>
-
             </div>
 
             <button type="button"
@@ -1274,53 +920,33 @@
                     data-clear-customer>
                 Change
             </button>
-
         `;
-
     }
-
 
     function clearCustomerSelection() {
 
         selectedCustomer = null;
 
         elements.customerSearch.disabled = false;
-
         elements.customerSearch.value = "";
 
         renderSelectedCustomer();
-
         elements.customerSearch.focus();
-
     }
-
 
     function hideCustomerResults() {
-
         elements.customerResults.classList.remove("is-visible");
-
     }
-
-
-    /* ========================================
-       PRODUCT SEARCH
-    ======================================== */
 
     async function handleProductSearch(keyword) {
 
         const search = String(keyword || "").trim();
-
         const token = ++productSearchToken;
 
-
         if (!search) {
-
             hideProductResults();
-
             return;
-
         }
-
 
         elements.productResults.innerHTML = `
             <div class="autocomplete-empty">
@@ -1330,63 +956,49 @@
 
         elements.productResults.classList.add("is-visible");
 
-
         try {
 
-            const products = await searchProducts(search);
+            const products = (await searchProducts(search))
+                .filter(product =>
+                    product.active === true &&
+                    Number(product.quantity || 0) > 0
+                );
 
             if (token !== productSearchToken) return;
 
-
             if (products.length === 0) {
-
                 elements.productResults.innerHTML = `
                     <div class="autocomplete-empty">
-                        No active products found.
+                        No in-stock products found.
                     </div>
                 `;
-
                 return;
-
             }
-
 
             elements.productResults.innerHTML = products
                 .map(product => `
-
                     <button type="button"
                             class="autocomplete-option"
                             data-product-id="${product.id}">
-
                         <span class="autocomplete-option-main">
-
                             <strong>
                                 ${escapeHTML(product.productName)}
                             </strong>
-
                             <small>
                                 ${escapeHTML(product.productCode || "No code")}
                             </small>
-
                         </span>
-
                         <span class="autocomplete-option-side">
-
                             <strong>
                                 ${formatCurrency(product.sellingPrice)}
                             </strong>
-
                             <small>
                                 Stock: ${Number(product.quantity || 0)}
                             </small>
-
                         </span>
-
                     </button>
-
                 `)
                 .join("");
-
 
         } catch (error) {
 
@@ -1397,98 +1009,66 @@
                     ${escapeHTML(error.message)}
                 </div>
             `;
-
         }
-
     }
-
 
     async function addProductFromSearch(productId) {
 
-        const search = elements.productSearch.value.trim();
-
-        if (!search) return;
-
-
         try {
 
-            const products = await searchProducts(search);
+            const product = await loadProductById(productId);
 
-            const product = products.find(
-                item => Number(item.id) === Number(productId)
-            );
+            const availableStock = Number(product.quantity || 0);
 
-            if (!product) {
-                throw new Error("Product is no longer available.");
+            if (product.active !== true || availableStock <= 0) {
+                throw new Error(
+                    "This product is out of stock and cannot be added."
+                );
             }
-
 
             const existing = selectedItems.find(
                 item => Number(item.productId) === Number(product.id)
             );
 
-
             if (existing) {
 
+                if (existing.quantity + 1 > availableStock) {
+                    throw new Error(
+                        `Insufficient stock. Available quantity: ${availableStock}.`
+                    );
+                }
+
                 existing.quantity += 1;
-
-                existing.unitPrice = Number(
-                    product.sellingPrice || 0
-                );
-
-                existing.availableStock = Number(
-                    product.quantity || 0
-                );
+                existing.unitPrice = Number(product.sellingPrice || 0);
+                existing.availableStock = availableStock;
 
             } else {
 
                 selectedItems.push({
-
                     productId: Number(product.id),
-
                     productCode: product.productCode,
                     productName: product.productName,
-
                     quantity: 1,
-
-                    unitPrice: Number(
-                        product.sellingPrice || 0
-                    ),
-
-                    availableStock: Number(
-                        product.quantity || 0
-                    )
-
+                    unitPrice: Number(product.sellingPrice || 0),
+                    availableStock
                 });
-
             }
 
+            clearFormMessage();
 
             elements.productSearch.value = "";
 
             hideProductResults();
-
             renderOrderItems();
 
         } catch (error) {
-
             showFormMessage(error.message);
-
         }
-
     }
-
 
     function hideProductResults() {
-
         elements.productResults.classList.remove("is-visible");
-
     }
-
-
-    /* ========================================
-       ORDER ITEMS
-    ======================================== */
 
     function renderOrderItems() {
 
@@ -1508,114 +1088,74 @@
                 .map((item, index) => {
 
                     const quantity = Number(item.quantity || 0);
-
-                    const subtotal =
-                        quantity * Number(item.unitPrice || 0);
-
-                    const available =
-                        item.availableStock === null
-                            ? "—"
-                            : Number(item.availableStock || 0);
-
+                    const subtotal = quantity * Number(item.unitPrice || 0);
+                    const available = Number(item.availableStock || 0);
 
                     return `
-
                         <tr>
-
                             <td>
-
                                 <div class="items-product">
-
                                     <strong>
                                         ${escapeHTML(item.productName)}
                                     </strong>
-
                                     <small>
                                         ${escapeHTML(item.productCode || "—")}
                                     </small>
-
                                 </div>
-
                             </td>
 
-
-                            <td>
-                                ${available}
-                            </td>
-
+                            <td>${available}</td>
 
                             <td class="items-price">
                                 ${formatCurrency(item.unitPrice)}
                             </td>
 
-
                             <td>
-
                                 <input type="number"
                                        class="items-quantity"
                                        min="1"
+                                       max="${available}"
                                        step="1"
                                        value="${quantity}"
                                        data-quantity-index="${index}"
                                        aria-label="Product quantity">
-
                             </td>
-
 
                             <td class="items-price">
                                 ${formatCurrency(subtotal)}
                             </td>
 
-
                             <td>
-
                                 <button type="button"
                                         class="remove-item"
                                         data-remove-index="${index}"
                                         aria-label="Remove product">
                                     ×
                                 </button>
-
                             </td>
-
                         </tr>
-
                     `;
-
                 })
                 .join("");
-
         }
 
-
         updateOrderTotal();
-
     }
-
 
     function updateOrderTotal() {
 
         const totalQuantity = selectedItems.reduce(
-            (total, item) => {
-
-                return total + Number(item.quantity || 0);
-
-            },
+            (total, item) => total + Number(item.quantity || 0),
             0
         );
-
 
         const totalAmount = selectedItems.reduce(
-            (total, item) => {
-
-                return total +
-                    Number(item.quantity || 0) *
-                    Number(item.unitPrice || 0);
-
-            },
+            (total, item) =>
+                total +
+                Number(item.quantity || 0) *
+                Number(item.unitPrice || 0),
             0
         );
-
 
         elements.itemCount.textContent =
             `${selectedItems.length} Items`;
@@ -1626,44 +1166,26 @@
         elements.grandTotal.textContent =
             formatCurrency(totalAmount);
 
-
-        const shortages = selectedItems.filter(item => {
-
-            if (item.availableStock === null) {
-                return false;
-            }
-
-            return Number(item.quantity) >
-                Number(item.availableStock);
-
-        });
-
+        const shortages = selectedItems.filter(item =>
+            Number(item.quantity) > Number(item.availableStock)
+        );
 
         if (shortages.length === 0) {
 
             elements.stockWarning.hidden = true;
-
             elements.stockWarning.textContent = "";
 
         } else {
 
             elements.stockWarning.hidden = false;
 
-            elements.stockWarning.textContent =
-                shortages.map(item => {
-
-                    return `${item.productName}: requested ${item.quantity}, available ${item.availableStock}.`;
-
-                }).join(" ");
-
+            elements.stockWarning.textContent = shortages
+                .map(item =>
+                    `${item.productName}: requested ${item.quantity}, available ${item.availableStock}.`
+                )
+                .join(" ");
         }
-
     }
-
-
-    /* ========================================
-       SAVE ORDER
-    ======================================== */
 
     async function saveOrder(event) {
 
@@ -1671,53 +1193,47 @@
 
         if (isSaving) return;
 
-
         clearFormMessage();
 
-
         if (!selectedCustomer) {
-
-            showFormMessage(
-                "Please select an active customer."
-            );
-
+            showFormMessage("Please select an active customer.");
             return;
-
         }
-
 
         if (selectedItems.length === 0) {
-
-            showFormMessage(
-                "Please add at least one product."
-            );
-
+            showFormMessage("Please add at least one product.");
             return;
-
         }
 
+        for (const item of selectedItems) {
+
+            if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+                showFormMessage(
+                    `Invalid quantity for ${item.productName}.`
+                );
+                return;
+            }
+
+            if (item.quantity > item.availableStock) {
+                showFormMessage(
+                    `Insufficient stock for ${item.productName}. Available: ${item.availableStock}.`
+                );
+                return;
+            }
+        }
 
         const payload = {
-
             customerId: Number(selectedCustomer.id),
-
             items: selectedItems.map(item => ({
-
                 productId: Number(item.productId),
-
                 quantity: Number(item.quantity)
-
             }))
-
         };
-
 
         isSaving = true;
 
         elements.saveButton.disabled = true;
-
         elements.saveButton.textContent = "Saving...";
-
 
         try {
 
@@ -1740,21 +1256,17 @@
                         body: JSON.stringify(payload)
                     }
                 );
-
             }
-
 
             const message = editingOrderId
                 ? "Sales order updated successfully."
                 : "Sales order created successfully as DRAFT.";
-
 
             closeOrderModal();
 
             await reloadOrders();
 
             showPageMessage(message, "success");
-
 
         } catch (error) {
 
@@ -1766,19 +1278,11 @@
 
             elements.saveButton.disabled = false;
 
-            elements.saveButton.textContent =
-                editingOrderId
-                    ? "Update Sales Order"
-                    : "Save Draft Order";
-
+            elements.saveButton.textContent = editingOrderId
+                ? "Update Sales Order"
+                : "Save Draft Order";
         }
-
     }
-
-
-    /* ========================================
-       VIEW ORDER DETAILS
-    ======================================== */
 
     function openDetailsModal(order) {
 
@@ -1800,17 +1304,12 @@
             order.salesNumber || "—";
 
         elements.detailsStatus.innerHTML = `
-
             <span class="status-badge ${String(
-                order.status || "DRAFT"
-            ).toLowerCase()}">
-
+            order.status || "DRAFT"
+        ).toLowerCase()}">
                 ${escapeHTML(order.status || "DRAFT")}
-
             </span>
-
         `;
-
 
         if (items.length === 0) {
 
@@ -1826,64 +1325,35 @@
 
             elements.detailsItemsBody.innerHTML = items
                 .map(item => `
-
                     <tr>
-
                         <td>
-
                             <div class="items-product">
-
                                 <strong>
                                     ${escapeHTML(item.productName)}
                                 </strong>
-
                                 <small>
                                     ${escapeHTML(item.productCode || "—")}
                                 </small>
-
                             </div>
-
                         </td>
 
-                        <td>
-                            ${formatCurrency(item.unitPrice)}
-                        </td>
-
-                        <td>
-                            ${Number(item.quantity || 0)}
-                        </td>
-
-                        <td>
-                            ${formatCurrency(item.subtotal)}
-                        </td>
-
+                        <td>${formatCurrency(item.unitPrice)}</td>
+                        <td>${Number(item.quantity || 0)}</td>
+                        <td>${formatCurrency(item.subtotal)}</td>
                     </tr>
-
                 `)
                 .join("");
-
         }
-
 
         elements.detailsTotal.textContent =
             formatCurrency(order.totalAmount);
 
-
         elements.detailsModal.hidden = false;
-
     }
-
 
     function closeDetailsModal() {
-
         elements.detailsModal.hidden = true;
-
     }
-
-
-    /* ========================================
-       RELOAD
-    ======================================== */
 
     async function reloadOrders() {
 
@@ -1892,30 +1362,18 @@
         currentPage = 0;
 
         updateSummary();
-
         renderOrders();
-
     }
-
-
-    /* ========================================
-       HELPERS
-    ======================================== */
 
     function formatCurrency(value) {
 
         const amount = Number(value || 0);
 
-        return `RM ${amount.toLocaleString(
-            "en-MY",
-            {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2
-            }
-        )}`;
-
+        return `RM ${amount.toLocaleString("en-MY", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        })}`;
     }
-
 
     function formatDateTime(value) {
 
@@ -1927,70 +1385,50 @@
             return "—";
         }
 
-        return date.toLocaleString(
-            "en-MY",
-            {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit"
-            }
-        );
-
+        return date.toLocaleString("en-MY", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit"
+        });
     }
-
 
     function escapeHTML(value) {
 
         return String(value ?? "").replace(
             /[&<>"']/g,
-
             character => ({
-
                 "&": "&amp;",
                 "<": "&lt;",
                 ">": "&gt;",
                 '"': "&quot;",
                 "'": "&#39;"
-
             })[character]
-
         );
-
     }
-
 
     function showPageMessage(message, type = "error") {
 
         elements.pageMessage.textContent = message;
-
         elements.pageMessage.classList.add("show");
 
         elements.pageMessage.classList.toggle(
             "success",
             type === "success"
         );
-
     }
-
 
     function showFormMessage(message) {
 
         elements.formMessage.textContent = message;
-
         elements.formMessage.classList.add("show");
-
     }
-
 
     function clearFormMessage() {
 
         elements.formMessage.textContent = "";
-
         elements.formMessage.classList.remove("show");
-
     }
-
 
 })();
