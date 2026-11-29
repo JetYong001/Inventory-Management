@@ -36,20 +36,19 @@ public class CustomerRefundService {
     private final CustomerRepository customerRepository;
     private final CustomerCreditTransactionRepository creditTransactionRepository;
     private final CustomerRefundRepository refundRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public CustomerRefundService(
             CustomerRepository customerRepository,
             CustomerCreditTransactionRepository creditTransactionRepository,
-            CustomerRefundRepository refundRepository
+            CustomerRefundRepository refundRepository,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.customerRepository = customerRepository;
         this.creditTransactionRepository = creditTransactionRepository;
         this.refundRepository = refundRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
-
-    // ========================================
-    // CREATE CUSTOMER REFUND
-    // ========================================
 
     @Transactional
     public CustomerRefundResponse createRefund(
@@ -75,7 +74,6 @@ public class CustomerRefundService {
                 "Customer not found"
         ));
 
-        // Check again after locking the customer.
         existingRefund = findExistingRefund(idempotencyKey, requestHash);
 
         if (existingRefund.isPresent()) {
@@ -102,7 +100,9 @@ public class CustomerRefundService {
 
         CustomerRefund refund = new CustomerRefund();
 
-        refund.setRefundNumber(BusinessCodeGenerator.temporary());
+        refund.setRefundNumber(
+                businessCodeGenerator.nextCode("CUSTOMER_REFUND", "CRF")
+        );
         refund.setCustomer(customer);
         refund.setAmount(refundAmount);
         refund.setPaymentMethod(request.getPaymentMethod());
@@ -111,7 +111,9 @@ public class CustomerRefundService {
                         ? request.getRefundDate()
                         : LocalDate.now()
         );
-        refund.setReferenceNumber(normalizeOptional(request.getReferenceNumber()));
+        refund.setReferenceNumber(
+                normalizeOptional(request.getReferenceNumber())
+        );
         refund.setRemarks(normalizeOptional(request.getRemarks()));
         refund.setIdempotencyKey(idempotencyKey);
         refund.setRequestHash(requestHash);
@@ -141,10 +143,6 @@ public class CustomerRefundService {
                 savedLedger.getId()
         );
     }
-
-    // ========================================
-    // GET CUSTOMER REFUNDS
-    // ========================================
 
     public List<CustomerRefundResponse> getCustomerRefunds(Long customerId) {
         if (customerId == null || customerId <= 0) {
@@ -184,10 +182,6 @@ public class CustomerRefundService {
                 })
                 .toList();
     }
-
-    // ========================================
-    // IDEMPOTENCY
-    // ========================================
 
     private String normalizeIdempotencyKey(String key) {
         if (key == null || key.isBlank()) {
@@ -278,14 +272,7 @@ public class CustomerRefundService {
 
     private CustomerRefund saveRefund(CustomerRefund refund) {
         try {
-            CustomerRefund savedRefund =
-                    refundRepository.saveAndFlush(refund);
-
-            savedRefund.setRefundNumber(
-                    BusinessCodeGenerator.format("CRF", savedRefund.getId())
-            );
-
-            return refundRepository.saveAndFlush(savedRefund);
+            return refundRepository.saveAndFlush(refund);
 
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
@@ -295,10 +282,6 @@ public class CustomerRefundService {
             );
         }
     }
-
-    // ========================================
-    // VALIDATION
-    // ========================================
 
     private void validateRequest(CustomerRefundRequest request) {
         if (request == null) {
@@ -364,10 +347,6 @@ public class CustomerRefundService {
             );
         }
     }
-
-    // ========================================
-    // RESPONSE
-    // ========================================
 
     private CustomerRefundResponse convertToResponse(
             CustomerRefund refund,

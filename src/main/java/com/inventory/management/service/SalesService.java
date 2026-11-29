@@ -38,19 +38,22 @@ public class SalesService {
     private final CustomerRepository customerRepository;
     private final InventoryService inventoryService;
     private final SalesInvoiceService salesInvoiceService;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public SalesService(
             SalesRepository salesRepository,
             ProductRepository productRepository,
             CustomerRepository customerRepository,
             InventoryService inventoryService,
-            SalesInvoiceService salesInvoiceService) {
-
+            SalesInvoiceService salesInvoiceService,
+            BusinessCodeGenerator businessCodeGenerator
+    ) {
         this.salesRepository = salesRepository;
         this.productRepository = productRepository;
         this.customerRepository = customerRepository;
         this.inventoryService = inventoryService;
         this.salesInvoiceService = salesInvoiceService;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
 
     public SalesResponse createSales(SalesRequest request) {
@@ -75,7 +78,10 @@ public class SalesService {
                 lockAndValidateProducts(requestedQuantities);
 
         Sales sales = new Sales();
-        sales.setSalesNumber(BusinessCodeGenerator.temporary());
+
+        sales.setSalesNumber(
+                businessCodeGenerator.nextCode("SALES", "SO")
+        );
         sales.setCustomer(customer);
         sales.setStatus(SalesStatus.DRAFT);
 
@@ -97,20 +103,13 @@ public class SalesService {
 
         sales.setTotalAmount(totalAmount);
 
-        Sales savedSales = salesRepository.saveAndFlush(sales);
-
-        savedSales.setSalesNumber(
-                BusinessCodeGenerator.format("SO", savedSales.getId())
-        );
-
-        savedSales = salesRepository.saveAndFlush(savedSales);
+        Sales savedSales = salesRepository.save(sales);
 
         return convertToResponse(savedSales);
     }
 
     @Transactional(readOnly = true)
     public List<SalesResponse> getAllSales() {
-
         return salesRepository.findAll()
                 .stream()
                 .map(this::convertToResponse)
@@ -119,7 +118,6 @@ public class SalesService {
 
     @Transactional(readOnly = true)
     public SalesResponse getSalesById(Long id) {
-
         return convertToResponse(findSalesById(id));
     }
 
@@ -299,8 +297,8 @@ public class SalesService {
     }
 
     private Map<Long, Integer> aggregateQuantities(
-            List<SalesItemRequest> items) {
-
+            List<SalesItemRequest> items
+    ) {
         Map<Long, Integer> quantities = new TreeMap<>();
 
         try {
@@ -321,8 +319,8 @@ public class SalesService {
     }
 
     private Map<Long, Product> lockAndValidateProducts(
-            Map<Long, Integer> requestedQuantities) {
-
+            Map<Long, Integer> requestedQuantities
+    ) {
         Map<Long, Product> lockedProducts = new LinkedHashMap<>();
 
         for (Map.Entry<Long, Integer> entry : requestedQuantities.entrySet()) {
@@ -364,8 +362,8 @@ public class SalesService {
     private SalesItem createSalesItem(
             Sales sales,
             Product product,
-            int quantity) {
-
+            int quantity
+    ) {
         BigDecimal unitPrice = product.getSellingPrice();
 
         if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) < 0) {
@@ -397,8 +395,8 @@ public class SalesService {
     private InvalidSalesOperationException insufficientStock(
             Product product,
             int available,
-            int required) {
-
+            int required
+    ) {
         return new InvalidSalesOperationException(
                 "Insufficient stock for product: "
                         + product.getProductName()
@@ -410,7 +408,6 @@ public class SalesService {
     }
 
     private Sales findSalesById(Long id) {
-
         return salesRepository.findById(id)
                 .orElseThrow(() -> new SalesNotFoundException(
                         "Sales not found with ID: " + id
@@ -418,7 +415,6 @@ public class SalesService {
     }
 
     private Sales findSalesByIdForUpdate(Long id) {
-
         return salesRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new SalesNotFoundException(
                         "Sales not found with ID: " + id

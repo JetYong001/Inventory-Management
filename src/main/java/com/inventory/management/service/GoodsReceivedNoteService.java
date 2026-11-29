@@ -1,10 +1,14 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.GoodsReceivedNoteItemRequest;
 import com.inventory.management.dto.request.GoodsReceivedNoteRequest;
 import com.inventory.management.dto.response.GoodsReceivedNoteItemResponse;
 import com.inventory.management.dto.response.GoodsReceivedNoteResponse;
-import com.inventory.management.entity.*;
+import com.inventory.management.entity.GoodsReceivedNote;
+import com.inventory.management.entity.GoodsReceivedNoteItem;
+import com.inventory.management.entity.Purchase;
+import com.inventory.management.entity.PurchaseItem;
 import com.inventory.management.enums.PurchaseStatus;
 import com.inventory.management.enums.StockMovementType;
 import com.inventory.management.exception.InvalidPurchaseOperationException;
@@ -12,11 +16,14 @@ import com.inventory.management.exception.PurchaseNotFoundException;
 import com.inventory.management.repository.GoodsReceivedNoteRepository;
 import com.inventory.management.repository.PurchaseRepository;
 import com.inventory.management.util.BusinessCodeGenerator;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -25,15 +32,18 @@ public class GoodsReceivedNoteService {
     private final GoodsReceivedNoteRepository grnRepository;
     private final PurchaseRepository purchaseRepository;
     private final InventoryService inventoryService;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public GoodsReceivedNoteService(
             GoodsReceivedNoteRepository grnRepository,
             PurchaseRepository purchaseRepository,
-            InventoryService inventoryService
+            InventoryService inventoryService,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.grnRepository = grnRepository;
         this.purchaseRepository = purchaseRepository;
         this.inventoryService = inventoryService;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
 
     public GoodsReceivedNoteResponse receive(
@@ -116,17 +126,14 @@ public class GoodsReceivedNoteService {
         }
 
         GoodsReceivedNote grn = new GoodsReceivedNote();
-        grn.setGrnNumber(BusinessCodeGenerator.temporary());
+
+        grn.setGrnNumber(
+                businessCodeGenerator.nextCode("GRN", "GRN")
+        );
         grn.setRequestKey(requestKey);
         grn.setPurchase(purchase);
 
-        GoodsReceivedNote savedGrn = grnRepository.saveAndFlush(grn);
-
-        savedGrn.setGrnNumber(
-                BusinessCodeGenerator.format("GRN", savedGrn.getId())
-        );
-
-        grnRepository.saveAndFlush(savedGrn);
+        GoodsReceivedNote savedGrn = grnRepository.save(grn);
 
         for (Map.Entry<Long, Integer> entry : requestedItems.entrySet()) {
 
@@ -185,7 +192,6 @@ public class GoodsReceivedNoteService {
 
     @Transactional(readOnly = true)
     public List<GoodsReceivedNoteResponse> getByPurchaseId(Long purchaseId) {
-
         return grnRepository
                 .findAllByPurchase_IdOrderByReceivedAtDesc(purchaseId)
                 .stream()

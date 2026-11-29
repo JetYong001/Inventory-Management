@@ -34,17 +34,20 @@ public class PurchaseInvoiceService {
     private final PurchaseRepository purchaseRepository;
     private final PaymentRepository paymentRepository;
     private final SupplierCreditTransactionRepository supplierCreditTransactionRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public PurchaseInvoiceService(
             PurchaseInvoiceRepository purchaseInvoiceRepository,
             PurchaseRepository purchaseRepository,
             PaymentRepository paymentRepository,
-            SupplierCreditTransactionRepository supplierCreditTransactionRepository) {
+            SupplierCreditTransactionRepository supplierCreditTransactionRepository,
+            BusinessCodeGenerator businessCodeGenerator) {
 
         this.purchaseInvoiceRepository = purchaseInvoiceRepository;
         this.purchaseRepository = purchaseRepository;
         this.paymentRepository = paymentRepository;
         this.supplierCreditTransactionRepository = supplierCreditTransactionRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
 
     public PurchaseInvoiceResponse createInvoiceFromPurchase(Long purchaseId) {
@@ -70,7 +73,10 @@ public class PurchaseInvoiceService {
 
         PurchaseInvoice invoice = new PurchaseInvoice();
 
-        invoice.setInvoiceNumber(BusinessCodeGenerator.temporary());
+        invoice.setInvoiceNumber(
+                businessCodeGenerator.nextCode("PURCHASE_INVOICE", "PINV")
+        );
+
         invoice.setPurchase(purchase);
         invoice.setInvoiceDate(LocalDate.now());
         invoice.setStatus(PurchaseInvoiceStatus.UNPAID);
@@ -110,13 +116,7 @@ public class PurchaseInvoiceService {
         }
 
         PurchaseInvoice savedInvoice =
-                purchaseInvoiceRepository.saveAndFlush(invoice);
-
-        savedInvoice.setInvoiceNumber(
-                BusinessCodeGenerator.format("PINV", savedInvoice.getId())
-        );
-
-        savedInvoice = purchaseInvoiceRepository.save(savedInvoice);
+                purchaseInvoiceRepository.save(invoice);
 
         return convertToResponse(savedInvoice);
     }

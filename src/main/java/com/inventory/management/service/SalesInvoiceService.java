@@ -1,3 +1,4 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.response.SalesInvoiceItemResponse;
@@ -16,7 +17,6 @@ import com.inventory.management.repository.PaymentRepository;
 import com.inventory.management.repository.SalesInvoiceRepository;
 import com.inventory.management.repository.SalesRepository;
 import com.inventory.management.util.BusinessCodeGenerator;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,31 +39,29 @@ public class SalesInvoiceService {
     private final SalesRepository salesRepository;
     private final PaymentRepository paymentRepository;
     private final CustomerCreditTransactionRepository customerCreditTransactionRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public SalesInvoiceService(
             SalesInvoiceRepository salesInvoiceRepository,
             SalesRepository salesRepository,
             PaymentRepository paymentRepository,
-            CustomerCreditTransactionRepository customerCreditTransactionRepository
+            CustomerCreditTransactionRepository customerCreditTransactionRepository,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.salesInvoiceRepository = salesInvoiceRepository;
         this.salesRepository = salesRepository;
         this.paymentRepository = paymentRepository;
         this.customerCreditTransactionRepository = customerCreditTransactionRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
-
-    // ========================================
-    // CREATE INVOICE FROM SALES
-    // ========================================
 
     @Transactional
     public SalesInvoiceResponse createInvoiceFromSales(Long salesId) {
 
         Sales sales = salesRepository.findByIdForUpdate(salesId)
-                .orElseThrow(() ->
-                        new InvalidSalesOperationException(
-                                "Sales not found: " + salesId
-                        ));
+                .orElseThrow(() -> new InvalidSalesOperationException(
+                        "Sales not found: " + salesId
+                ));
 
         if (!"COMPLETED".equals(sales.getStatus().name())) {
             throw new InvalidSalesOperationException(
@@ -81,7 +79,9 @@ public class SalesInvoiceService {
 
         SalesInvoice invoice = new SalesInvoice();
 
-        invoice.setInvoiceNumber(BusinessCodeGenerator.temporary());
+        invoice.setInvoiceNumber(
+                businessCodeGenerator.nextCode("SALES_INVOICE", "SINV")
+        );
         invoice.setSales(sales);
         invoice.setTotalAmount(sales.getTotalAmount());
         invoice.setStatus(SalesInvoiceStatus.UNPAID);
@@ -119,66 +119,40 @@ public class SalesInvoiceService {
 
         invoice.setItems(invoiceItems);
 
-        SalesInvoice savedInvoice =
-                salesInvoiceRepository.saveAndFlush(invoice);
-
-        savedInvoice.setInvoiceNumber(
-                BusinessCodeGenerator.format("SINV", savedInvoice.getId())
-        );
-
-        savedInvoice = salesInvoiceRepository.save(savedInvoice);
+        SalesInvoice savedInvoice = salesInvoiceRepository.save(invoice);
 
         return convertToResponse(savedInvoice);
     }
 
-    // ========================================
-    // GET ALL INVOICES
-    // ========================================
-
     @Transactional(readOnly = true)
     public List<SalesInvoiceResponse> getAllInvoices() {
-
         return salesInvoiceRepository.findAll()
                 .stream()
                 .map(this::convertToResponse)
                 .toList();
     }
 
-    // ========================================
-    // GET INVOICE BY ID
-    // ========================================
-
     @Transactional(readOnly = true)
     public SalesInvoiceResponse getInvoiceById(Long invoiceId) {
 
         SalesInvoice invoice = salesInvoiceRepository.findById(invoiceId)
-                .orElseThrow(() ->
-                        new SalesInvoiceNotFoundException(
-                                "Sales invoice not found: " + invoiceId
-                        ));
+                .orElseThrow(() -> new SalesInvoiceNotFoundException(
+                        "Sales invoice not found: " + invoiceId
+                ));
 
         return convertToResponse(invoice);
     }
-
-    // ========================================
-    // GET INVOICE BY SALES ID
-    // ========================================
 
     @Transactional(readOnly = true)
     public SalesInvoiceResponse getInvoiceBySalesId(Long salesId) {
 
         SalesInvoice invoice = salesInvoiceRepository.findBySales_Id(salesId)
-                .orElseThrow(() ->
-                        new SalesInvoiceNotFoundException(
-                                "Invoice not found for sales ID: " + salesId
-                        ));
+                .orElseThrow(() -> new SalesInvoiceNotFoundException(
+                        "Invoice not found for sales ID: " + salesId
+                ));
 
         return convertToResponse(invoice);
     }
-
-    // ========================================
-    // PAYMENT CALCULATION
-    // ========================================
 
     private BigDecimal getTotalPaid(Long invoiceId) {
 
@@ -187,10 +161,6 @@ public class SalesInvoiceService {
 
         return safeAmount(totalPaid);
     }
-
-    // ========================================
-    // CREDIT CALCULATION
-    // ========================================
 
     private BigDecimal getTotalCreditApplied(Long invoiceId) {
 
@@ -204,10 +174,6 @@ public class SalesInvoiceService {
         return safeAmount(totalCredit).max(ZERO);
     }
 
-    // ========================================
-    // OUTSTANDING CALCULATION
-    // ========================================
-
     private BigDecimal calculateOutstanding(
             BigDecimal totalAmount,
             BigDecimal totalPaid,
@@ -218,10 +184,6 @@ public class SalesInvoiceService {
                 .subtract(safeAmount(totalCreditApplied))
                 .max(ZERO);
     }
-
-    // ========================================
-    // STATUS CALCULATION
-    // ========================================
 
     private SalesInvoiceStatus calculateStatus(
             BigDecimal totalPaid,
@@ -263,10 +225,6 @@ public class SalesInvoiceService {
     private BigDecimal safeAmount(BigDecimal amount) {
         return amount != null ? amount : ZERO;
     }
-
-    // ========================================
-    // RESPONSE CONVERSION
-    // ========================================
 
     private SalesInvoiceResponse convertToResponse(SalesInvoice invoice) {
 

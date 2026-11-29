@@ -1,15 +1,15 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.ProductRequest;
 import com.inventory.management.dto.response.ProductResponse;
 import com.inventory.management.entity.Category;
 import com.inventory.management.entity.Product;
-import com.inventory.management.exception.ProductNotFoundException;
 import com.inventory.management.exception.CategoryNotFoundException;
+import com.inventory.management.exception.ProductNotFoundException;
 import com.inventory.management.repository.CategoryRepository;
 import com.inventory.management.repository.ProductRepository;
 import com.inventory.management.util.BusinessCodeGenerator;
-
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -25,6 +25,7 @@ public class ProductService {
 
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
             "id", "productCode", "productName", "quantity",
@@ -33,10 +34,12 @@ public class ProductService {
 
     public ProductService(
             ProductRepository productRepository,
-            CategoryRepository categoryRepository
+            CategoryRepository categoryRepository,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.productRepository = productRepository;
         this.categoryRepository = categoryRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
 
     public ProductResponse createProduct(ProductRequest request) {
@@ -45,7 +48,9 @@ public class ProductService {
 
         Product product = new Product();
 
-        product.setProductCode(BusinessCodeGenerator.temporary());
+        product.setProductCode(
+                businessCodeGenerator.nextCode("PRODUCT", "P")
+        );
         product.setProductName(request.getProductName());
         product.setDescription(request.getDescription());
         product.setCostPrice(request.getCostPrice());
@@ -55,13 +60,7 @@ public class ProductService {
         product.setActive(true);
         product.setCategory(category);
 
-        Product saved = productRepository.saveAndFlush(product);
-
-        saved.setProductCode(
-                BusinessCodeGenerator.format("P", saved.getId())
-        );
-
-        return convertToResponse(productRepository.save(saved));
+        return convertToResponse(productRepository.save(product));
     }
 
     @Transactional(readOnly = true)

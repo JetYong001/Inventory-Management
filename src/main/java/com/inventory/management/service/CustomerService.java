@@ -1,3 +1,4 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.CustomerRequest;
@@ -6,7 +7,6 @@ import com.inventory.management.entity.Customer;
 import com.inventory.management.exception.CustomerNotFoundException;
 import com.inventory.management.repository.CustomerRepository;
 import com.inventory.management.util.BusinessCodeGenerator;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,29 +17,30 @@ import java.util.List;
 public class CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
-    public CustomerService(CustomerRepository customerRepository) {
+    public CustomerService(
+            CustomerRepository customerRepository,
+            BusinessCodeGenerator businessCodeGenerator
+    ) {
         this.customerRepository = customerRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
 
     public CustomerResponse createCustomer(CustomerRequest request) {
 
         Customer customer = new Customer();
 
-        customer.setCustomerCode(BusinessCodeGenerator.temporary());
+        customer.setCustomerCode(
+                businessCodeGenerator.nextCode("CUSTOMER", "C")
+        );
         customer.setCustomerName(request.getCustomerName());
         customer.setPhone(request.getPhone());
         customer.setEmail(request.getEmail());
         customer.setAddress(request.getAddress());
         customer.setActive(true);
 
-        Customer saved = customerRepository.saveAndFlush(customer);
-
-        saved.setCustomerCode(
-                BusinessCodeGenerator.format("C", saved.getId())
-        );
-
-        return convertToResponse(customerRepository.save(saved));
+        return convertToResponse(customerRepository.save(customer));
     }
 
     @Transactional(readOnly = true)

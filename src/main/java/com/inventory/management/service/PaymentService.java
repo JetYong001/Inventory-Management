@@ -50,24 +50,23 @@ public class PaymentService {
     private final PurchaseInvoiceRepository purchaseInvoiceRepository;
     private final CustomerCreditTransactionRepository customerCreditTransactionRepository;
     private final SupplierCreditTransactionRepository supplierCreditTransactionRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public PaymentService(
             PaymentRepository paymentRepository,
             SalesInvoiceRepository salesInvoiceRepository,
             PurchaseInvoiceRepository purchaseInvoiceRepository,
             CustomerCreditTransactionRepository customerCreditTransactionRepository,
-            SupplierCreditTransactionRepository supplierCreditTransactionRepository
+            SupplierCreditTransactionRepository supplierCreditTransactionRepository,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.paymentRepository = paymentRepository;
         this.salesInvoiceRepository = salesInvoiceRepository;
         this.purchaseInvoiceRepository = purchaseInvoiceRepository;
         this.customerCreditTransactionRepository = customerCreditTransactionRepository;
         this.supplierCreditTransactionRepository = supplierCreditTransactionRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
-
-    // ========================================
-    // CUSTOMER PAYMENT
-    // ========================================
 
     public PaymentResponse recordCustomerPayment(
             Long invoiceId,
@@ -98,7 +97,6 @@ public class PaymentService {
                         "Sales invoice not found with ID: " + invoiceId
                 ));
 
-        // Check again after obtaining the invoice lock.
         existingPayment = findExistingPayment(idempotencyKey, requestHash);
 
         if (existingPayment.isPresent()) {
@@ -141,10 +139,6 @@ public class PaymentService {
         return convertToResponse(savedPayment);
     }
 
-    // ========================================
-    // SUPPLIER PAYMENT
-    // ========================================
-
     public PaymentResponse recordSupplierPayment(
             Long invoiceId,
             PaymentRequest request,
@@ -174,7 +168,6 @@ public class PaymentService {
                         "Purchase invoice not found with ID: " + invoiceId
                 ));
 
-        // Check again after obtaining the invoice lock.
         existingPayment = findExistingPayment(idempotencyKey, requestHash);
 
         if (existingPayment.isPresent()) {
@@ -216,10 +209,6 @@ public class PaymentService {
 
         return convertToResponse(savedPayment);
     }
-
-    // ========================================
-    // PAYMENT QUERIES
-    // ========================================
 
     @Transactional(readOnly = true)
     public List<PaymentResponse> getAllPayments() {
@@ -275,10 +264,6 @@ public class PaymentService {
                 .map(this::convertToResponse)
                 .toList();
     }
-
-    // ========================================
-    // IDEMPOTENCY
-    // ========================================
 
     private String normalizeIdempotencyKey(String key) {
         if (key == null || key.isBlank()) {
@@ -353,10 +338,6 @@ public class PaymentService {
                 });
     }
 
-    // ========================================
-    // CREATE PAYMENT
-    // ========================================
-
     private Payment createPayment(
             PaymentRequest request,
             PaymentType paymentType,
@@ -365,7 +346,6 @@ public class PaymentService {
     ) {
         Payment payment = new Payment();
 
-        payment.setPaymentNumber(BusinessCodeGenerator.temporary());
         payment.setPaymentType(paymentType);
         payment.setPaymentMethod(request.getPaymentMethod());
         payment.setPaymentDate(request.getPaymentDate());
@@ -380,13 +360,11 @@ public class PaymentService {
 
     private Payment savePayment(Payment payment) {
         try {
-            Payment savedPayment = paymentRepository.saveAndFlush(payment);
-
-            savedPayment.setPaymentNumber(
-                    BusinessCodeGenerator.format("PAY", savedPayment.getId())
+            payment.setPaymentNumber(
+                    businessCodeGenerator.nextCode("PAYMENT", "PAY")
             );
 
-            return paymentRepository.save(savedPayment);
+            return paymentRepository.saveAndFlush(payment);
 
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
@@ -396,10 +374,6 @@ public class PaymentService {
             );
         }
     }
-
-    // ========================================
-    // VALIDATION
-    // ========================================
 
     private void validateInvoiceId(Long invoiceId) {
         if (invoiceId == null || invoiceId <= 0) {
@@ -477,10 +451,6 @@ public class PaymentService {
         }
     }
 
-    // ========================================
-    // OUTSTANDING CALCULATION
-    // ========================================
-
     private BigDecimal calculateRemainingAmount(
             BigDecimal totalAmount,
             BigDecimal paidAmount,
@@ -526,10 +496,6 @@ public class PaymentService {
         return amount != null ? amount : ZERO;
     }
 
-    // ========================================
-    // SALES INVOICE STATUS
-    // ========================================
-
     private void updateSalesInvoiceStatus(
             SalesInvoice invoice,
             BigDecimal paidAmount,
@@ -567,10 +533,6 @@ public class PaymentService {
         }
     }
 
-    // ========================================
-    // PURCHASE INVOICE STATUS
-    // ========================================
-
     private void updatePurchaseInvoiceStatus(
             PurchaseInvoice invoice,
             BigDecimal paidAmount,
@@ -607,10 +569,6 @@ public class PaymentService {
             invoice.setStatus(PurchaseInvoiceStatus.UNPAID);
         }
     }
-
-    // ========================================
-    // RESPONSE
-    // ========================================
 
     private PaymentResponse convertToResponse(Payment payment) {
         PaymentResponse response = new PaymentResponse();

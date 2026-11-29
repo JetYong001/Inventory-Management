@@ -1,28 +1,23 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.PurchaseItemRequest;
 import com.inventory.management.dto.request.PurchaseRequest;
 import com.inventory.management.dto.response.PurchaseItemResponse;
 import com.inventory.management.dto.response.PurchaseResponse;
-
 import com.inventory.management.entity.Product;
 import com.inventory.management.entity.Purchase;
 import com.inventory.management.entity.PurchaseItem;
 import com.inventory.management.entity.Supplier;
-
 import com.inventory.management.enums.PurchaseStatus;
-
 import com.inventory.management.exception.InvalidPurchaseOperationException;
 import com.inventory.management.exception.ProductNotFoundException;
 import com.inventory.management.exception.PurchaseNotFoundException;
 import com.inventory.management.exception.SupplierNotFoundException;
-
 import com.inventory.management.repository.ProductRepository;
 import com.inventory.management.repository.PurchaseRepository;
 import com.inventory.management.repository.SupplierRepository;
-
 import com.inventory.management.util.BusinessCodeGenerator;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,20 +32,19 @@ public class PurchaseService {
     private final PurchaseRepository purchaseRepository;
     private final ProductRepository productRepository;
     private final SupplierRepository supplierRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public PurchaseService(
             PurchaseRepository purchaseRepository,
             ProductRepository productRepository,
-            SupplierRepository supplierRepository
+            SupplierRepository supplierRepository,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.purchaseRepository = purchaseRepository;
         this.productRepository = productRepository;
         this.supplierRepository = supplierRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
-
-    // =========================
-    // CREATE PURCHASE
-    // =========================
 
     public PurchaseResponse createPurchase(PurchaseRequest request) {
 
@@ -90,9 +84,8 @@ public class PurchaseService {
         Purchase purchase = new Purchase();
 
         purchase.setPurchaseNumber(
-                BusinessCodeGenerator.temporary()
+                businessCodeGenerator.nextCode("PURCHASE", "PO")
         );
-
         purchase.setSupplier(supplier);
         purchase.setStatus(PurchaseStatus.DRAFT);
 
@@ -140,15 +133,8 @@ public class PurchaseService {
 
             item.setPurchase(purchase);
             item.setProduct(product);
-
-            item.setProductCodeSnapshot(
-                    product.getProductCode()
-            );
-
-            item.setProductNameSnapshot(
-                    product.getProductName()
-            );
-
+            item.setProductCodeSnapshot(product.getProductCode());
+            item.setProductNameSnapshot(product.getProductName());
             item.setQuantity(itemRequest.getQuantity());
             item.setReceivedQuantity(0);
             item.setUnitCost(itemRequest.getUnitCost());
@@ -159,7 +145,6 @@ public class PurchaseService {
                     );
 
             item.setSubtotal(subtotal);
-
             purchase.getItems().add(item);
 
             totalAmount = totalAmount.add(subtotal);
@@ -167,50 +152,21 @@ public class PurchaseService {
 
         purchase.setTotalAmount(totalAmount);
 
-        Purchase savedPurchase =
-                purchaseRepository.saveAndFlush(purchase);
-
-        savedPurchase.setPurchaseNumber(
-                BusinessCodeGenerator.format(
-                        "PO",
-                        savedPurchase.getId()
-                )
-        );
-
-        savedPurchase =
-                purchaseRepository.saveAndFlush(savedPurchase);
-
-        return convertToResponse(savedPurchase);
+        return convertToResponse(purchaseRepository.save(purchase));
     }
-
-    // =========================
-    // GET ALL PURCHASES
-    // =========================
 
     @Transactional(readOnly = true)
     public List<PurchaseResponse> getAllPurchases() {
-
         return purchaseRepository.findAll()
                 .stream()
                 .map(this::convertToResponse)
                 .toList();
     }
 
-    // =========================
-    // GET PURCHASE BY ID
-    // =========================
-
     @Transactional(readOnly = true)
     public PurchaseResponse getPurchaseById(Long id) {
-
-        return convertToResponse(
-                findPurchaseById(id)
-        );
+        return convertToResponse(findPurchaseById(id));
     }
-
-    // =========================
-    // CANCEL PURCHASE
-    // =========================
 
     public PurchaseResponse cancelPurchase(Long id) {
 
@@ -224,20 +180,13 @@ public class PurchaseService {
 
         purchase.setStatus(PurchaseStatus.CANCELLED);
 
-        return convertToResponse(
-                purchaseRepository.save(purchase)
-        );
+        return convertToResponse(purchaseRepository.save(purchase));
     }
-
-    // =========================
-    // UPDATE PURCHASE
-    // =========================
 
     public PurchaseResponse updatePurchase(
             Long id,
             PurchaseRequest request
     ) {
-
         if (request == null) {
             throw new InvalidPurchaseOperationException(
                     "Purchase request is required"
@@ -280,7 +229,6 @@ public class PurchaseService {
         }
 
         BigDecimal totalAmount = BigDecimal.ZERO;
-
         List<PurchaseItem> newItems = new ArrayList<>();
 
         for (PurchaseItemRequest itemRequest : request.getItems()) {
@@ -325,15 +273,8 @@ public class PurchaseService {
 
             item.setPurchase(purchase);
             item.setProduct(product);
-
-            item.setProductCodeSnapshot(
-                    product.getProductCode()
-            );
-
-            item.setProductNameSnapshot(
-                    product.getProductName()
-            );
-
+            item.setProductCodeSnapshot(product.getProductCode());
+            item.setProductNameSnapshot(product.getProductName());
             item.setQuantity(itemRequest.getQuantity());
             item.setReceivedQuantity(0);
             item.setUnitCost(itemRequest.getUnitCost());
@@ -346,25 +287,16 @@ public class PurchaseService {
             item.setSubtotal(subtotal);
 
             newItems.add(item);
-
             totalAmount = totalAmount.add(subtotal);
         }
 
         purchase.setSupplier(supplier);
-
         purchase.getItems().clear();
         purchase.getItems().addAll(newItems);
-
         purchase.setTotalAmount(totalAmount);
 
-        return convertToResponse(
-                purchaseRepository.save(purchase)
-        );
+        return convertToResponse(purchaseRepository.save(purchase));
     }
-
-    // =========================
-    // FIND PURCHASE
-    // =========================
 
     private Purchase findPurchaseById(Long id) {
 
@@ -394,36 +326,19 @@ public class PurchaseService {
                 ));
     }
 
-    // =========================
-    // RESPONSE MAPPING
-    // =========================
-
     private PurchaseResponse convertToResponse(Purchase purchase) {
 
         PurchaseResponse response = new PurchaseResponse();
 
         response.setId(purchase.getId());
         response.setPurchaseNumber(purchase.getPurchaseNumber());
-
-        response.setSupplierId(
-                purchase.getSupplier().getId()
-        );
-
+        response.setSupplierId(purchase.getSupplier().getId());
         response.setSupplierName(
                 purchase.getSupplier().getSupplierName()
         );
-
-        response.setPurchaseDate(
-                purchase.getPurchaseDate()
-        );
-
-        response.setTotalAmount(
-                purchase.getTotalAmount()
-        );
-
-        response.setStatus(
-                purchase.getStatus()
-        );
+        response.setPurchaseDate(purchase.getPurchaseDate());
+        response.setTotalAmount(purchase.getTotalAmount());
+        response.setStatus(purchase.getStatus());
 
         List<PurchaseItemResponse> items = purchase.getItems()
                 .stream()
@@ -433,10 +348,7 @@ public class PurchaseService {
                             new PurchaseItemResponse();
 
                     itemResponse.setId(item.getId());
-
-                    itemResponse.setProductId(
-                            item.getProduct().getId()
-                    );
+                    itemResponse.setProductId(item.getProduct().getId());
 
                     itemResponse.setProductCode(
                             item.getProductCodeSnapshot() != null
@@ -450,25 +362,15 @@ public class PurchaseService {
                                     : item.getProduct().getProductName()
                     );
 
-                    itemResponse.setQuantity(
-                            item.getQuantity()
-                    );
-
+                    itemResponse.setQuantity(item.getQuantity());
                     itemResponse.setReceivedQuantity(
                             item.getReceivedQuantity()
                     );
-
                     itemResponse.setRemainingQuantity(
                             item.getRemainingQuantity()
                     );
-
-                    itemResponse.setUnitCost(
-                            item.getUnitCost()
-                    );
-
-                    itemResponse.setSubtotal(
-                            item.getSubtotal()
-                    );
+                    itemResponse.setUnitCost(item.getUnitCost());
+                    itemResponse.setSubtotal(item.getSubtotal());
 
                     return itemResponse;
                 })

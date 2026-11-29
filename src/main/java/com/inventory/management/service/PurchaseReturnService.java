@@ -1,4 +1,3 @@
-
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.PurchaseReturnRequest;
@@ -40,6 +39,7 @@ public class PurchaseReturnService {
     private final PaymentRepository paymentRepository;
     private final SupplierCreditTransactionRepository supplierCreditTransactionRepository;
     private final InventoryService inventoryService;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public PurchaseReturnService(
             PurchaseRepository purchaseRepository,
@@ -49,7 +49,8 @@ public class PurchaseReturnService {
             PurchaseCreditNoteRepository purchaseCreditNoteRepository,
             PaymentRepository paymentRepository,
             SupplierCreditTransactionRepository supplierCreditTransactionRepository,
-            InventoryService inventoryService
+            InventoryService inventoryService,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.purchaseRepository = purchaseRepository;
         this.purchaseInvoiceRepository = purchaseInvoiceRepository;
@@ -59,6 +60,7 @@ public class PurchaseReturnService {
         this.paymentRepository = paymentRepository;
         this.supplierCreditTransactionRepository = supplierCreditTransactionRepository;
         this.inventoryService = inventoryService;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
 
     public PurchaseReturnResponse createPurchaseReturn(
@@ -83,7 +85,6 @@ public class PurchaseReturnService {
                         .orElse(null);
 
         if (existingReturn != null) {
-
             if (!existingReturn.getRequestHash().equals(requestHash)) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
@@ -129,9 +130,8 @@ public class PurchaseReturnService {
         PurchaseReturn purchaseReturn = new PurchaseReturn();
 
         purchaseReturn.setReturnNumber(
-                BusinessCodeGenerator.temporary()
+                businessCodeGenerator.nextCode("PURCHASE_RETURN", "PR")
         );
-
         purchaseReturn.setPurchase(purchase);
         purchaseReturn.setPurchaseInvoice(invoice);
         purchaseReturn.setReturnDate(LocalDateTime.now());
@@ -141,12 +141,6 @@ public class PurchaseReturnService {
 
         PurchaseReturn savedReturn =
                 purchaseReturnRepository.saveAndFlush(purchaseReturn);
-
-        savedReturn.setReturnNumber(
-                BusinessCodeGenerator.format("PR", savedReturn.getId())
-        );
-
-        purchaseReturnRepository.saveAndFlush(savedReturn);
 
         BigDecimal totalAmount = ZERO;
 
@@ -239,15 +233,16 @@ public class PurchaseReturnService {
         }
 
         savedReturn.setTotalAmount(totalAmount);
-
         purchaseReturnRepository.saveAndFlush(savedReturn);
 
         PurchaseCreditNote creditNote = new PurchaseCreditNote();
 
         creditNote.setCreditNoteNumber(
-                BusinessCodeGenerator.temporary()
+                businessCodeGenerator.nextCode(
+                        "PURCHASE_CREDIT_NOTE",
+                        "PCN"
+                )
         );
-
         creditNote.setPurchaseReturn(savedReturn);
         creditNote.setPurchaseInvoice(invoice);
         creditNote.setTotalAmount(totalAmount);
@@ -256,18 +251,8 @@ public class PurchaseReturnService {
         PurchaseCreditNote savedCreditNote =
                 purchaseCreditNoteRepository.saveAndFlush(creditNote);
 
-        savedCreditNote.setCreditNoteNumber(
-                BusinessCodeGenerator.format(
-                        "PCN",
-                        savedCreditNote.getId()
-                )
-        );
-
-        purchaseCreditNoteRepository.saveAndFlush(savedCreditNote);
-
         if (supplierCreditTransactionRepository
                 .existsByPurchaseCreditNoteId(savedCreditNote.getId())) {
-
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Credit transaction already exists for this credit note"
@@ -280,17 +265,13 @@ public class PurchaseReturnService {
         creditTransaction.setSupplier(supplier);
         creditTransaction.setPurchaseCreditNote(savedCreditNote);
         creditTransaction.setPurchaseInvoice(invoice);
-
         creditTransaction.setTransactionType(
                 SupplierCreditTransactionType.CREDIT_NOTE_ISSUED
         );
-
         creditTransaction.setAmount(totalAmount);
-
         creditTransaction.setReferenceNumber(
                 savedCreditNote.getCreditNoteNumber()
         );
-
         creditTransaction.setRemarks(
                 "Supplier credit issued from purchase return "
                         + savedReturn.getReturnNumber()
@@ -306,7 +287,6 @@ public class PurchaseReturnService {
     }
 
     private void validateIdempotencyKey(String key) {
-
         if (key == null || key.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -323,7 +303,6 @@ public class PurchaseReturnService {
     }
 
     private String generateRequestHash(PurchaseReturnRequest request) {
-
         StringBuilder content = new StringBuilder();
 
         content.append(request.getPurchaseId()).append("\n");
@@ -364,7 +343,6 @@ public class PurchaseReturnService {
     }
 
     private void validateRequest(PurchaseReturnRequest request) {
-
         if (request == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -374,7 +352,6 @@ public class PurchaseReturnService {
 
         if (request.getPurchaseId() == null
                 || request.getPurchaseId() <= 0) {
-
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Valid purchase ID is required"
@@ -383,7 +360,6 @@ public class PurchaseReturnService {
 
         if (request.getReason() == null
                 || request.getReason().isBlank()) {
-
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Return reason is required"
@@ -392,7 +368,6 @@ public class PurchaseReturnService {
 
         if (request.getItems() == null
                 || request.getItems().isEmpty()) {
-
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "At least one return item is required"
@@ -400,7 +375,6 @@ public class PurchaseReturnService {
         }
 
         for (PurchaseReturnItemRequest item : request.getItems()) {
-
             if (item == null || item.getPurchaseItemId() == null) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
@@ -418,7 +392,6 @@ public class PurchaseReturnService {
     }
 
     private void updatePurchaseInvoiceStatus(PurchaseInvoice invoice) {
-
         BigDecimal total = safeAmount(invoice.getTotalAmount());
 
         BigDecimal paid = safeAmount(
@@ -478,7 +451,6 @@ public class PurchaseReturnService {
             BigDecimal remaining
     ) {
         if (remaining.compareTo(ZERO) > 0) {
-
             if (paid.compareTo(ZERO) > 0
                     && credit.compareTo(ZERO) > 0) {
                 return PurchaseInvoiceStatus.PARTIALLY_SETTLED;
@@ -512,7 +484,6 @@ public class PurchaseReturnService {
 
     @Transactional(readOnly = true)
     public PurchaseReturnResponse getPurchaseReturnById(Long id) {
-
         PurchaseReturn purchaseReturn =
                 purchaseReturnRepository.findById(id)
                         .orElseThrow(() -> new ResponseStatusException(
@@ -542,23 +513,16 @@ public class PurchaseReturnService {
 
         response.setId(purchaseReturn.getId());
         response.setReturnNumber(purchaseReturn.getReturnNumber());
-
-        response.setPurchaseId(
-                purchaseReturn.getPurchase().getId()
-        );
-
+        response.setPurchaseId(purchaseReturn.getPurchase().getId());
         response.setPurchaseNumber(
                 purchaseReturn.getPurchase().getPurchaseNumber()
         );
-
         response.setPurchaseInvoiceId(
                 purchaseReturn.getPurchaseInvoice().getId()
         );
-
         response.setInvoiceNumber(
                 purchaseReturn.getPurchaseInvoice().getInvoiceNumber()
         );
-
         response.setReturnDate(purchaseReturn.getReturnDate());
         response.setReason(purchaseReturn.getReason());
         response.setTotalAmount(purchaseReturn.getTotalAmount());
@@ -566,35 +530,18 @@ public class PurchaseReturnService {
         List<PurchaseReturnItemResponse> items =
                 purchaseReturn.getItems().stream()
                         .map(item -> {
-
                             PurchaseReturnItemResponse itemResponse =
                                     new PurchaseReturnItemResponse();
 
                             itemResponse.setId(item.getId());
-
                             itemResponse.setPurchaseItemId(
                                     item.getPurchaseItem().getId()
                             );
-
-                            itemResponse.setProductCode(
-                                    item.getProductCode()
-                            );
-
-                            itemResponse.setProductName(
-                                    item.getProductName()
-                            );
-
-                            itemResponse.setQuantity(
-                                    item.getQuantity()
-                            );
-
-                            itemResponse.setUnitCost(
-                                    item.getUnitCost()
-                            );
-
-                            itemResponse.setSubtotal(
-                                    item.getSubtotal()
-                            );
+                            itemResponse.setProductCode(item.getProductCode());
+                            itemResponse.setProductName(item.getProductName());
+                            itemResponse.setQuantity(item.getQuantity());
+                            itemResponse.setUnitCost(item.getUnitCost());
+                            itemResponse.setSubtotal(item.getSubtotal());
 
                             return itemResponse;
                         })

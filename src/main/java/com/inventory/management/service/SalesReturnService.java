@@ -68,6 +68,7 @@ public class SalesReturnService {
     private final PaymentRepository paymentRepository;
     private final CustomerCreditTransactionRepository customerCreditTransactionRepository;
     private final InventoryService inventoryService;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public SalesReturnService(
             CustomerRepository customerRepository,
@@ -78,7 +79,8 @@ public class SalesReturnService {
             SalesCreditNoteRepository salesCreditNoteRepository,
             PaymentRepository paymentRepository,
             CustomerCreditTransactionRepository customerCreditTransactionRepository,
-            InventoryService inventoryService
+            InventoryService inventoryService,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.customerRepository = customerRepository;
         this.salesRepository = salesRepository;
@@ -90,17 +92,13 @@ public class SalesReturnService {
         this.customerCreditTransactionRepository =
                 customerCreditTransactionRepository;
         this.inventoryService = inventoryService;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
-
-    // =========================
-    // CREATE SALES RETURN
-    // =========================
 
     public SalesReturnResponse createSalesReturn(
             SalesReturnRequest request,
             String idempotencyKey
     ) {
-
         validateRequest(request);
 
         String normalizedKey =
@@ -116,17 +114,12 @@ public class SalesReturnService {
                 "Sales not found"
         ));
 
-        // Check whether this request has already been processed.
-        // The sales row is locked first, so concurrent retries for
-        // the same sales order are serialized.
-
         SalesReturn existingReturn =
                 salesReturnRepository
                         .findByIdempotencyKey(normalizedKey)
                         .orElse(null);
 
         if (existingReturn != null) {
-
             return returnExistingOrReject(
                     existingReturn,
                     requestHash
@@ -173,36 +166,23 @@ public class SalesReturnService {
         SalesReturn salesReturn = new SalesReturn();
 
         salesReturn.setReturnNumber(
-                BusinessCodeGenerator.temporary()
+                businessCodeGenerator.nextCode(
+                        "SALES_RETURN",
+                        "SR"
+                )
         );
 
         salesReturn.setSales(sales);
         salesReturn.setSalesInvoice(salesInvoice);
-
         salesReturn.setIdempotencyKey(normalizedKey);
         salesReturn.setRequestHash(requestHash);
-
         salesReturn.setReturnDate(LocalDateTime.now());
         salesReturn.setReason(request.getReason().trim());
 
         SalesReturn savedReturn =
                 salesReturnRepository.saveAndFlush(salesReturn);
 
-        savedReturn.setReturnNumber(
-                BusinessCodeGenerator.format(
-                        "SR",
-                        savedReturn.getId()
-                )
-        );
-
-        savedReturn =
-                salesReturnRepository.saveAndFlush(savedReturn);
-
         BigDecimal totalAmount = ZERO;
-
-        // =========================
-        // PROCESS RETURN ITEMS
-        // =========================
 
         for (SalesReturnItemRequest itemRequest : request.getItems()) {
 
@@ -281,22 +261,18 @@ public class SalesReturnService {
 
             returnItem.setSalesReturn(savedReturn);
             returnItem.setSalesItem(salesItem);
-
             returnItem.setProductCode(
                     salesItem.getProductCodeSnapshot()
             );
-
             returnItem.setProductName(
                     salesItem.getProductNameSnapshot()
             );
-
             returnItem.setQuantity(returnQuantity);
             returnItem.setUnitPrice(unitPrice);
             returnItem.setSubtotal(subtotal);
 
             savedReturn.getItems().add(returnItem);
 
-            // Returned goods are added back to inventory.
             inventoryService.increaseStock(
                     salesItem.getProduct(),
                     returnQuantity,
@@ -309,13 +285,7 @@ public class SalesReturnService {
         }
 
         savedReturn.setTotalAmount(totalAmount);
-
-        savedReturn =
-                salesReturnRepository.saveAndFlush(savedReturn);
-
-        // =========================
-        // CALCULATE INVOICE BALANCE
-        // =========================
+        savedReturn = salesReturnRepository.saveAndFlush(savedReturn);
 
         BigDecimal paidAmount = safeAmount(
                 paymentRepository.getTotalSalesInvoicePayments(
@@ -335,20 +305,16 @@ public class SalesReturnService {
                 .subtract(previousApplied)
                 .max(ZERO);
 
-        // Apply the return credit to the original invoice
-        // only up to the remaining unpaid amount.
-
         BigDecimal currentApplied =
                 totalAmount.min(remainingUnpaid);
-
-        // =========================
-        // CREATE SALES CREDIT NOTE
-        // =========================
 
         SalesCreditNote creditNote = new SalesCreditNote();
 
         creditNote.setCreditNoteNumber(
-                BusinessCodeGenerator.temporary()
+                businessCodeGenerator.nextCode(
+                        "SALES_CREDIT_NOTE",
+                        "SCN"
+                )
         );
 
         creditNote.setSalesReturn(savedReturn);
@@ -358,20 +324,6 @@ public class SalesReturnService {
 
         SalesCreditNote savedCreditNote =
                 salesCreditNoteRepository.saveAndFlush(creditNote);
-
-        savedCreditNote.setCreditNoteNumber(
-                BusinessCodeGenerator.format(
-                        "SCN",
-                        savedCreditNote.getId()
-                )
-        );
-
-        savedCreditNote =
-                salesCreditNoteRepository.saveAndFlush(savedCreditNote);
-
-        // =========================
-        // ISSUE CUSTOMER CREDIT
-        // =========================
 
         createCreditTransaction(
                 customer,
@@ -383,12 +335,7 @@ public class SalesReturnService {
                 "Sales credit note issued"
         );
 
-        // =========================
-        // APPLY CREDIT TO ORIGINAL INVOICE
-        // =========================
-
         if (currentApplied.compareTo(ZERO) > 0) {
-
             createCreditTransaction(
                     customer,
                     savedCreditNote,
@@ -400,21 +347,12 @@ public class SalesReturnService {
             );
         }
 
-        // =========================
-        // UPDATE INVOICE STATUS
-        // =========================
-
         updateSalesInvoiceStatus(salesInvoice);
 
         return convertToResponse(savedReturn);
     }
 
-    // =========================
-    // IDEMPOTENCY KEY
-    // =========================
-
     private String normalizeIdempotencyKey(String key) {
-
         if (key == null || key.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -438,7 +376,6 @@ public class SalesReturnService {
             SalesReturn existingReturn,
             String requestHash
     ) {
-
         if (!requestHash.equals(existingReturn.getRequestHash())) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -449,10 +386,7 @@ public class SalesReturnService {
         return convertToResponse(existingReturn);
     }
 
-    private String generateRequestHash(
-            SalesReturnRequest request
-    ) {
-
+    private String generateRequestHash(SalesReturnRequest request) {
         StringBuilder content = new StringBuilder();
 
         content.append(request.getSalesId()).append('\n');
@@ -493,12 +427,7 @@ public class SalesReturnService {
         }
     }
 
-    // =========================
-    // VALIDATE REQUEST
-    // =========================
-
     private void validateRequest(SalesReturnRequest request) {
-
         if (request == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -567,12 +496,7 @@ public class SalesReturnService {
         }
     }
 
-    // =========================
-    // GET NET APPLIED CREDIT
-    // =========================
-
     private BigDecimal getNetAppliedCredit(Long invoiceId) {
-
         BigDecimal amount =
                 customerCreditTransactionRepository
                         .getNetAppliedCreditForSalesInvoice(
@@ -583,10 +507,6 @@ public class SalesReturnService {
         return safeAmount(amount).max(ZERO);
     }
 
-    // =========================
-    // CREATE CREDIT TRANSACTION
-    // =========================
-
     private void createCreditTransaction(
             Customer customer,
             SalesCreditNote creditNote,
@@ -596,14 +516,12 @@ public class SalesReturnService {
             String referenceNumber,
             String remarks
     ) {
-
         CustomerCreditTransaction transaction =
                 new CustomerCreditTransaction();
 
         transaction.setCustomer(customer);
         transaction.setSalesCreditNote(creditNote);
         transaction.setSalesInvoice(invoice);
-
         transaction.setTransactionType(transactionType);
         transaction.setAmount(amount);
         transaction.setReferenceNumber(referenceNumber);
@@ -612,12 +530,7 @@ public class SalesReturnService {
         customerCreditTransactionRepository.save(transaction);
     }
 
-    // =========================
-    // UPDATE SALES INVOICE STATUS
-    // =========================
-
     private void updateSalesInvoiceStatus(SalesInvoice invoice) {
-
         BigDecimal total = safeAmount(invoice.getTotalAmount());
 
         BigDecimal paid = safeAmount(
@@ -652,9 +565,7 @@ public class SalesReturnService {
             BigDecimal credit,
             BigDecimal remaining
     ) {
-
         if (remaining.compareTo(ZERO) > 0) {
-
             if (paid.compareTo(ZERO) > 0
                     && credit.compareTo(ZERO) > 0) {
                 return SalesInvoiceStatus.PARTIALLY_SETTLED;
@@ -682,13 +593,8 @@ public class SalesReturnService {
         return SalesInvoiceStatus.SETTLED;
     }
 
-    // =========================
-    // GET SALES RETURN BY ID
-    // =========================
-
     @Transactional(readOnly = true)
     public SalesReturnResponse getSalesReturnById(Long id) {
-
         if (id == null || id <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -706,15 +612,10 @@ public class SalesReturnService {
         return convertToResponse(salesReturn);
     }
 
-    // =========================
-    // GET SALES RETURNS BY SALES ID
-    // =========================
-
     @Transactional(readOnly = true)
     public List<SalesReturnResponse> getSalesReturnsBySalesId(
             Long salesId
     ) {
-
         if (salesId == null || salesId <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -729,14 +630,9 @@ public class SalesReturnService {
                 .toList();
     }
 
-    // =========================
-    // RESPONSE MAPPING
-    // =========================
-
     private SalesReturnResponse convertToResponse(
             SalesReturn salesReturn
     ) {
-
         SalesReturnResponse response =
                 new SalesReturnResponse();
 
@@ -775,32 +671,25 @@ public class SalesReturnService {
                 salesReturn.getItems()
                         .stream()
                         .map(item -> {
-
                             SalesReturnItemResponse itemResponse =
                                     new SalesReturnItemResponse();
 
                             itemResponse.setId(item.getId());
-
                             itemResponse.setSalesItemId(
                                     item.getSalesItem().getId()
                             );
-
                             itemResponse.setProductCode(
                                     item.getProductCode()
                             );
-
                             itemResponse.setProductName(
                                     item.getProductName()
                             );
-
                             itemResponse.setQuantity(
                                     item.getQuantity()
                             );
-
                             itemResponse.setUnitPrice(
                                     item.getUnitPrice()
                             );
-
                             itemResponse.setSubtotal(
                                     item.getSubtotal()
                             );
@@ -813,10 +702,6 @@ public class SalesReturnService {
 
         return response;
     }
-
-    // =========================
-    // COMMON
-    // =========================
 
     private BigDecimal safeAmount(BigDecimal amount) {
         return amount == null ? ZERO : amount;

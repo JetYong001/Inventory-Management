@@ -2,19 +2,14 @@ package com.inventory.management.service;
 
 import com.inventory.management.dto.request.SupplierRefundRequest;
 import com.inventory.management.dto.response.SupplierRefundResponse;
-
 import com.inventory.management.entity.Supplier;
 import com.inventory.management.entity.SupplierCreditTransaction;
 import com.inventory.management.entity.SupplierRefund;
-
 import com.inventory.management.enums.SupplierCreditTransactionType;
-
 import com.inventory.management.exception.InsufficientCreditException;
-
 import com.inventory.management.repository.SupplierCreditTransactionRepository;
 import com.inventory.management.repository.SupplierRefundRepository;
 import com.inventory.management.repository.SupplierRepository;
-
 import com.inventory.management.util.BusinessCodeGenerator;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,20 +36,19 @@ public class SupplierRefundService {
     private final SupplierRepository supplierRepository;
     private final SupplierRefundRepository refundRepository;
     private final SupplierCreditTransactionRepository transactionRepository;
+    private final BusinessCodeGenerator businessCodeGenerator;
 
     public SupplierRefundService(
             SupplierRepository supplierRepository,
             SupplierRefundRepository refundRepository,
-            SupplierCreditTransactionRepository transactionRepository
+            SupplierCreditTransactionRepository transactionRepository,
+            BusinessCodeGenerator businessCodeGenerator
     ) {
         this.supplierRepository = supplierRepository;
         this.refundRepository = refundRepository;
         this.transactionRepository = transactionRepository;
+        this.businessCodeGenerator = businessCodeGenerator;
     }
-
-    // ========================================
-    // CREATE SUPPLIER REFUND
-    // ========================================
 
     @Transactional
     public SupplierRefundResponse createRefund(
@@ -112,25 +106,23 @@ public class SupplierRefundService {
 
         SupplierRefund refund = new SupplierRefund();
 
-        refund.setRefundNumber(BusinessCodeGenerator.temporary());
+        refund.setRefundNumber(
+                businessCodeGenerator.nextCode("SUPPLIER_REFUND", "SRF")
+        );
         refund.setSupplier(supplier);
         refund.setAmount(refundAmount);
         refund.setPaymentMethod(request.getPaymentMethod());
-
         refund.setRefundDate(
                 request.getRefundDate() == null
                         ? LocalDate.now()
                         : request.getRefundDate()
         );
-
         refund.setReferenceNumber(
                 normalizeOptional(request.getReferenceNumber())
         );
-
         refund.setRemarks(
                 normalizeOptional(request.getRemarks())
         );
-
         refund.setIdempotencyKey(idempotencyKey);
         refund.setRequestHash(requestHash);
 
@@ -140,14 +132,11 @@ public class SupplierRefundService {
                 new SupplierCreditTransaction();
 
         transaction.setSupplier(supplier);
-
         transaction.setTransactionType(
                 SupplierCreditTransactionType.REFUND
         );
-
         transaction.setAmount(refundAmount.negate());
         transaction.setReferenceNumber(savedRefund.getRefundNumber());
-
         transaction.setRemarks(
                 "Supplier refund - " + savedRefund.getRefundNumber()
         );
@@ -156,10 +145,6 @@ public class SupplierRefundService {
 
         return convertToResponse(savedRefund);
     }
-
-    // ========================================
-    // GET SUPPLIER REFUNDS
-    // ========================================
 
     public List<SupplierRefundResponse> getRefundsBySupplierId(
             Long supplierId
@@ -185,12 +170,7 @@ public class SupplierRefundService {
                 .toList();
     }
 
-    // ========================================
-    // IDEMPOTENCY
-    // ========================================
-
     private String normalizeIdempotencyKey(String key) {
-
         if (key == null || key.isBlank()) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -211,7 +191,6 @@ public class SupplierRefundService {
     }
 
     private String createRequestHash(SupplierRefundRequest request) {
-
         String canonicalRequest = String.join("|",
                 request.getSupplierId().toString(),
                 request.getAmount().stripTrailingZeros().toPlainString(),
@@ -220,7 +199,6 @@ public class SupplierRefundService {
                 normalizeOptional(request.getRemarks())
         );
 
-        // Keep the old hash format when no refund date is provided.
         if (request.getRefundDate() != null) {
             canonicalRequest += "|" + request.getRefundDate();
         }
@@ -265,17 +243,7 @@ public class SupplierRefundService {
 
     private SupplierRefund saveRefund(SupplierRefund refund) {
         try {
-            SupplierRefund savedRefund =
-                    refundRepository.saveAndFlush(refund);
-
-            savedRefund.setRefundNumber(
-                    BusinessCodeGenerator.format(
-                            "SRF",
-                            savedRefund.getId()
-                    )
-            );
-
-            return refundRepository.saveAndFlush(savedRefund);
+            return refundRepository.saveAndFlush(refund);
 
         } catch (DataIntegrityViolationException exception) {
             throw new ResponseStatusException(
@@ -286,12 +254,7 @@ public class SupplierRefundService {
         }
     }
 
-    // ========================================
-    // VALIDATION
-    // ========================================
-
     private void validateRequest(SupplierRefundRequest request) {
-
         if (request == null) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -348,10 +311,6 @@ public class SupplierRefundService {
         }
     }
 
-    // ========================================
-    // RESPONSE MAPPING
-    // ========================================
-
     private SupplierRefundResponse convertToResponse(
             SupplierRefund refund
     ) {
@@ -360,12 +319,10 @@ public class SupplierRefundService {
 
         response.setId(refund.getId());
         response.setRefundNumber(refund.getRefundNumber());
-
         response.setSupplierId(refund.getSupplier().getId());
         response.setSupplierName(
                 refund.getSupplier().getSupplierName()
         );
-
         response.setAmount(refund.getAmount());
         response.setPaymentMethod(refund.getPaymentMethod());
         response.setRefundDate(refund.getRefundDate());
