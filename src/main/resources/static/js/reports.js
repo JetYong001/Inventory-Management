@@ -1,60 +1,79 @@
 
-"use strict";
-
-/* =====================================================
-   SMARTSTOCK REPORTS
-===================================================== */
-
-const REPORT_API = "/api/reports";
-const CONFIGURATION_API = "/api/report-configurations";
-
-const reportState = {
-    current: "overview",
-    startDate: null,
-    endDate: null,
-    topN: 5,
-    data: {},
-    charts: {},
-    loading: false,
-    saveAfterLoad: false
-};
-
 const REPORT_CONFIG = {
-    overview: {
-        title: "Overview",
-        subtitle: "Summary of your business performance.",
-        type: "DASHBOARD_STATISTICS"
+    dashboard: {
+        title: "Overview Report",
+        subtitle: "Summary of business performance and operations.",
+        endpoint: "/api/reports/dashboard",
+        pdf: "/api/reports/dashboard/pdf"
     },
     sales: {
         title: "Sales Report",
-        subtitle: "Completed sales transactions within the selected period.",
-        type: "SALES_REPORT"
+        subtitle: "Sales transactions and revenue analysis.",
+        endpoint: "/api/reports/sales",
+        pdf: "/api/reports/sales/pdf"
     },
     purchases: {
         title: "Purchase Report",
-        subtitle: "Received and partially received purchases within the selected period.",
-        type: "PURCHASE_REPORT"
+        subtitle: "Purchase transactions and expenditure analysis.",
+        endpoint: "/api/reports/purchases",
+        pdf: "/api/reports/purchases/pdf"
     },
     profit: {
         title: "Profit Report",
-        subtitle: "Revenue, cost and gross profit from completed sales.",
-        type: "PROFIT_REPORT"
+        subtitle: "Revenue, cost and gross profit analysis.",
+        endpoint: "/api/reports/profit",
+        pdf: "/api/reports/profit/pdf"
     },
     inventory: {
         title: "Inventory Report",
-        subtitle: "Current stock quantities and inventory value.",
-        type: "INVENTORY_REPORT"
+        subtitle: "Current stock levels and inventory valuation.",
+        endpoint: "/api/reports/inventory",
+        pdf: "/api/reports/inventory/pdf"
     },
-    "top-products": {
-        title: "Top Selling Products",
-        subtitle: "Products ranked by total quantity sold.",
-        type: "TOP_SELLING_PRODUCTS"
+    "top-selling-products": {
+        title: "Top Selling Products Report",
+        subtitle: "Ranking of best-selling products.",
+        endpoint: "/api/reports/top-selling-products",
+        pdf: "/api/reports/top-selling-products/pdf"
     },
     "monthly-sales": {
-        title: "Monthly Sales",
-        subtitle: "Monthly sales totals from completed sales transactions.",
-        type: "MONTHLY_SALES_CHART"
+        title: "Monthly Sales Report",
+        subtitle: "Monthly sales performance analysis.",
+        endpoint: "/api/reports/monthly-sales",
+        pdf: "/api/reports/monthly-sales/pdf"
     }
+};
+
+const reportState = {
+    current: "dashboard",
+    data: null,
+    generatedReportId: null,
+    charts: {},
+    loading: false
+};
+
+const elements = {
+    startDate: document.getElementById("start-date"),
+    endDate: document.getElementById("end-date"),
+    topN: document.getElementById("top-n"),
+
+    startDateField: document.getElementById("start-date-field"),
+    endDateField: document.getElementById("end-date-field"),
+    topNField: document.getElementById("top-n-field"),
+
+    generateButton: document.getElementById("generate-button"),
+    pdfButton: document.getElementById("pdf-button"),
+    refreshButton: document.getElementById("refresh-button"),
+
+    reportTitle: document.getElementById("report-title"),
+    reportSubtitle: document.getElementById("report-subtitle"),
+    reportPeriod: document.getElementById("report-period"),
+    reportView: document.getElementById("report-view"),
+
+    reportStatus: document.getElementById("report-status"),
+
+    generatedBody: document.getElementById("generated-reports-body"),
+    generatedCount: document.getElementById("generated-count")
 };
 
 /* =====================================================
@@ -63,54 +82,60 @@ const REPORT_CONFIG = {
 
 document.addEventListener("DOMContentLoaded", initializeReports);
 
-function initializeReports() {
-    const today = new Date();
-    const firstDay = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        1
-    );
+async function initializeReports() {
+    setDefaultDates();
 
-    reportState.startDate = toDateInputValue(firstDay);
-    reportState.endDate = toDateInputValue(today);
-
-    document.getElementById("start-date").value =
-        reportState.startDate;
-
-    document.getElementById("end-date").value =
-        reportState.endDate;
-
-    document.getElementById("top-n").value = "5";
-
-    bindReportEvents();
-    updateGeneratedTime();
-
-    // Initial loading never saves a configuration.
-    loadCurrentReport(false);
-}
-
-function bindReportEvents() {
-    document.querySelectorAll(".report-tab").forEach(button => {
+    document.querySelectorAll(".report-type-card").forEach(button => {
         button.addEventListener("click", () => {
-            switchReport(button.dataset.report);
+            selectReport(button.dataset.report);
         });
     });
 
-    document.getElementById("apply-filter-button")
-        .addEventListener("click", applyFilters);
+    elements.generateButton.addEventListener(
+        "click",
+        generateReport
+    );
 
-    document.getElementById("refresh-report-button")
-        .addEventListener("click", () => loadCurrentReport(false));
+    elements.pdfButton.addEventListener(
+        "click",
+        exportPDF
+    );
 
-    document.getElementById("export-pdf-button")
-        .addEventListener("click", exportCurrentReportPDF);
+    elements.refreshButton.addEventListener(
+        "click",
+        refreshReports
+    );
+
+    elements.generatedBody.addEventListener(
+        "click",
+        handleGeneratedReportAction
+    );
+
+    updateReportParameters();
+
+    await loadGeneratedReports();
 }
 
-/* =====================================================
-   DATE HELPERS
-===================================================== */
+function setDefaultDates() {
+    const now = new Date();
 
-function toDateInputValue(date) {
+    const firstDay = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        1
+    );
+
+    const lastDay = new Date(
+        now.getFullYear(),
+        now.getMonth() + 1,
+        0
+    );
+
+    elements.startDate.value = formatInputDate(firstDay);
+    elements.endDate.value = formatInputDate(lastDay);
+}
+
+function formatInputDate(date) {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0");
     const day = String(date.getDate()).padStart(2, "0");
@@ -118,127 +143,84 @@ function toDateInputValue(date) {
     return `${year}-${month}-${day}`;
 }
 
-function getDateQuery() {
-    const params = new URLSearchParams();
+/* =====================================================
+   SELECT REPORT
+===================================================== */
 
-    params.set("startDate", reportState.startDate);
-    params.set("endDate", reportState.endDate);
+function selectReport(reportType) {
+    if (!REPORT_CONFIG[reportType]) return;
 
-    return params.toString();
-}
+    reportState.current = reportType;
+    reportState.data = null;
+    reportState.generatedReportId = null;
 
-function formatDate(value) {
-    if (!value) return "—";
+    destroyAllCharts();
 
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) {
-        return String(value);
-    }
-
-    return new Intl.DateTimeFormat("en-MY", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric"
-    }).format(date);
-}
-
-function formatDateRange() {
-    return `${formatDate(reportState.startDate)} - ${formatDate(reportState.endDate)}`;
-}
-
-function formatMonth(value) {
-    if (!value) return "—";
-
-    const match = /^(\d{4})-(\d{2})$/.exec(String(value));
-
-    if (!match) return String(value);
-
-    const date = new Date(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        1
-    );
-
-    return date.toLocaleDateString("en-MY", {
-        month: "long",
-        year: "numeric"
+    document.querySelectorAll(".report-type-card").forEach(button => {
+        button.classList.toggle(
+            "is-active",
+            button.dataset.report === reportType
+        );
     });
+
+    updateReportParameters();
+
+    const config = REPORT_CONFIG[reportType];
+
+    elements.reportTitle.textContent = config.title;
+    elements.reportSubtitle.textContent = config.subtitle;
+
+    elements.reportPeriod.textContent = "";
+
+    elements.reportView.innerHTML = `
+        <div class="report-placeholder">
+            <div class="placeholder-icon">▤</div>
+            <h3>No Report Generated</h3>
+            <p>Click Generate Report to retrieve the latest data.</p>
+        </div>
+    `;
+
+    elements.pdfButton.disabled = true;
+
+    hideStatus();
+}
+
+function updateReportParameters() {
+    const inventory = reportState.current === "inventory";
+    const topProducts = reportState.current === "top-selling-products";
+
+    elements.startDateField.style.display =
+        inventory ? "none" : "grid";
+
+    elements.endDateField.style.display =
+        inventory ? "none" : "grid";
+
+    elements.topNField.style.display =
+        topProducts ? "grid" : "none";
 }
 
 /* =====================================================
-   FORMAT HELPERS
+   API REQUEST
 ===================================================== */
 
-function formatCurrency(value) {
-    const amount = Number(value ?? 0);
-
-    return new Intl.NumberFormat("en-MY", {
-        style: "currency",
-        currency: "MYR",
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-    }).format(Number.isFinite(amount) ? amount : 0);
-}
-
-function formatNumber(value) {
-    const number = Number(value ?? 0);
-
-    return new Intl.NumberFormat("en-MY", {
-        maximumFractionDigits: 2
-    }).format(Number.isFinite(number) ? number : 0);
-}
-
-function formatStatus(value) {
-    if (!value) return "—";
-
-    return String(value)
-        .toLowerCase()
-        .replaceAll("_", " ")
-        .replace(/\b\w/g, character => character.toUpperCase());
-}
-
-function escapeHTML(value) {
-    return String(value ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#039;");
-}
-
-function safeNumber(value) {
-    const number = Number(value ?? 0);
-
-    return Number.isFinite(number) ? number : 0;
-}
-
-/* =====================================================
-   API
-===================================================== */
-
-async function apiRequest(endpoint, options = {}) {
-    const response = await fetch(endpoint, {
-        credentials: "same-origin",
+async function requestJSON(url, options = {}) {
+    const response = await fetch(url, {
         ...options,
         headers: {
             Accept: "application/json",
-            ...(options.body ? { "Content-Type": "application/json" } : {}),
             ...(options.headers || {})
         }
     });
 
-    const responseText = await response.text();
+    const text = await response.text();
 
     let data = null;
 
-    if (responseText) {
+    if (text) {
         try {
-            data = JSON.parse(responseText);
+            data = JSON.parse(text);
         } catch {
-            throw new Error(
-                `The server returned invalid JSON for ${endpoint}.`
-            );
+            throw new Error("Invalid server response.");
         }
     }
 
@@ -246,550 +228,543 @@ async function apiRequest(endpoint, options = {}) {
         throw new Error(
             data?.message ||
             data?.error ||
-            `Request failed with HTTP ${response.status}.`
+            `Request failed (${response.status})`
         );
     }
 
     return data;
 }
 
-async function apiGet(endpoint) {
-    return apiRequest(endpoint, {
-        method: "GET"
-    });
-}
+function buildReportURL(reportType) {
+    const config = REPORT_CONFIG[reportType];
 
-async function apiPost(endpoint, body) {
-    return apiRequest(endpoint, {
-        method: "POST",
-        body: JSON.stringify(body)
-    });
-}
+    const params = new URLSearchParams();
 
-function buildReportURL(path, includeDates = true) {
-    const url = new URL(
-        `${REPORT_API}/${path}`,
-        window.location.origin
-    );
-
-    if (includeDates) {
-        url.search = getDateQuery();
+    if (reportType !== "inventory") {
+        params.set("startDate", elements.startDate.value);
+        params.set("endDate", elements.endDate.value);
     }
 
-    return url.pathname + url.search;
+    if (reportType === "top-selling-products") {
+        params.set("topN", elements.topN.value);
+    }
+
+    const query = params.toString();
+
+    return query
+        ? `${config.endpoint}?${query}`
+        : config.endpoint;
 }
 
-/* =====================================================
-   STATUS
-===================================================== */
+function validateReportParameters() {
+    if (reportState.current === "inventory") {
+        return true;
+    }
 
-function setStatus(message, isError = false) {
-    const element = document.getElementById("report-status");
-
-    if (!element) return;
-
-    element.textContent = message;
-    element.classList.add("is-visible");
-    element.classList.toggle("is-error", isError);
-}
-
-function clearStatus() {
-    const element = document.getElementById("report-status");
-
-    if (!element) return;
-
-    element.textContent = "";
-    element.classList.remove("is-visible", "is-error");
-}
-
-function setLoading(message = "Loading report data...") {
-    document.getElementById("report-view").innerHTML = `
-        <div class="report-loading">
-            ${escapeHTML(message)}
-        </div>
-    `;
-}
-
-/* =====================================================
-   NAVIGATION
-===================================================== */
-
-function switchReport(reportName) {
-    if (!REPORT_CONFIG[reportName]) return;
-    if (reportState.loading) return;
-
-    reportState.current = reportName;
-
-    document.querySelectorAll(".report-tab").forEach(button => {
-        const active = button.dataset.report === reportName;
-
-        button.classList.toggle("is-active", active);
-        button.setAttribute(
-            "aria-current",
-            active ? "page" : "false"
-        );
-    });
-
-    // Switching tabs never saves configuration.
-    loadCurrentReport(false);
-}
-
-function updateReportHeading() {
-    const config = REPORT_CONFIG[reportState.current];
-
-    document.getElementById("report-title").textContent =
-        config.title;
-
-    document.getElementById("report-subtitle").textContent =
-        config.subtitle;
-
-    document.getElementById("report-date-label").textContent =
-        reportState.current === "inventory"
-            ? "Current Stock"
-            : formatDateRange();
-}
-
-/* =====================================================
-   FILTERS
-===================================================== */
-
-function applyFilters() {
-    if (reportState.loading) return;
-
-    const startDate =
-        document.getElementById("start-date").value;
-
-    const endDate =
-        document.getElementById("end-date").value;
-
-    const topN =
-        Number(document.getElementById("top-n").value);
+    const startDate = elements.startDate.value;
+    const endDate = elements.endDate.value;
 
     if (!startDate || !endDate) {
-        setStatus(
-            "Please select both start date and end date.",
-            true
-        );
-        return;
+        throw new Error("Please select both start date and end date.");
     }
 
     if (startDate > endDate) {
-        setStatus(
-            "Start date cannot be after end date.",
-            true
-        );
-        return;
+        throw new Error("Start date cannot be after end date.");
     }
 
-    if (![5, 10, 15, 20].includes(topN)) {
-        setStatus(
-            "Invalid Top Products selection.",
-            true
-        );
-        return;
-    }
-
-    reportState.startDate = startDate;
-    reportState.endDate = endDate;
-    reportState.topN = topN;
-
-    // Only Apply Filters enables configuration saving.
-    loadCurrentReport(true);
+    return true;
 }
 
 /* =====================================================
-   REPORT CONFIGURATION
+   GENERATE REPORT
 ===================================================== */
 
-function buildConfigurationPayload() {
-    const config = REPORT_CONFIG[reportState.current];
-
-    if (!config) {
-        throw new Error("Invalid report type.");
-    }
-
-    const isInventory =
-        reportState.current === "inventory";
-
-    const isTopProducts =
-        reportState.current === "top-products";
-
-    const isMonthlySales =
-        reportState.current === "monthly-sales";
-
-    const filterOptions = {
-        report: reportState.current,
-        startDate: isInventory ? null : reportState.startDate,
-        endDate: isInventory ? null : reportState.endDate,
-        topN: isTopProducts ? reportState.topN : null
-    };
-
-    return {
-        reportName: config.title,
-        reportType: config.type,
-
-        dateRangeType: isInventory
-            ? "ALL_TIME"
-            : "CUSTOM",
-
-        startDate: isInventory
-            ? null
-            : reportState.startDate,
-
-        endDate: isInventory
-            ? null
-            : reportState.endDate,
-
-        filterOptions: JSON.stringify(filterOptions),
-
-        groupBy: isMonthlySales
-            ? "MONTH"
-            : null,
-
-        sortBy: isTopProducts
-            ? "totalQuantity"
-            : null,
-
-        sortDirection: isTopProducts
-            ? "DESC"
-            : null,
-
-        chartType: isMonthlySales
-            ? "BAR"
-            : null,
-
-        topN: isTopProducts
-            ? reportState.topN
-            : null
-    };
-}
-
-async function saveReportConfiguration() {
-    const payload = buildConfigurationPayload();
-
-    return apiPost(CONFIGURATION_API, payload);
-}
-
-/* =====================================================
-   LOAD REPORT
-===================================================== */
-
-async function loadCurrentReport(shouldSave = false) {
+async function generateReport() {
     if (reportState.loading) return;
 
-    reportState.loading = true;
-
-    clearStatus();
-    updateReportHeading();
-    setLoading();
-
-    const refreshButton =
-        document.getElementById("refresh-report-button");
-
-    refreshButton.disabled = true;
-
     try {
-        switch (reportState.current) {
-            case "overview":
-                await loadOverview();
-                break;
+        validateReportParameters();
 
-            case "sales":
-                await loadSalesReport();
-                break;
+        reportState.loading = true;
 
-            case "purchases":
-                await loadPurchaseReport();
-                break;
+        setLoading(true);
 
-            case "profit":
-                await loadProfitReport();
-                break;
-
-            case "inventory":
-                await loadInventoryReport();
-                break;
-
-            case "top-products":
-                await loadTopProductsReport();
-                break;
-
-            case "monthly-sales":
-                await loadMonthlySalesReport();
-                break;
-
-            default:
-                throw new Error("Unknown report type.");
-        }
-
-        updateGeneratedTime();
-
-        // Save only after the report has loaded successfully.
-        if (shouldSave) {
-            try {
-                await saveReportConfiguration();
-
-            } catch (saveError) {
-                console.error(
-                    "Configuration saving failed:",
-                    saveError
-                );
-
-                setStatus(
-                    `Report loaded, but configuration saving failed: ${saveError.message}`,
-                    true
-                );
-            }
-        }
-
-    } catch (error) {
-        console.error("Report loading failed:", error);
-
-        document.getElementById("report-view").innerHTML = `
-            <div class="report-error">
-                <div>
-                    <strong>Unable to load report</strong>
-                    <p>${escapeHTML(error.message)}</p>
-                </div>
+        elements.reportView.innerHTML = `
+            <div class="report-loading">
+                Generating report...
             </div>
         `;
 
-        setStatus(error.message, true);
+        hideStatus();
+
+        const reportType = reportState.current;
+
+        const data = await requestJSON(
+            buildReportURL(reportType)
+        );
+
+        if (!data || typeof data !== "object") {
+            throw new Error("No report data received.");
+        }
+
+        reportState.data = data;
+
+        renderReport(reportType, data);
+
+        updateReportPeriod(reportType, data);
+
+        elements.pdfButton.disabled = false;
+
+        await saveGeneratedReport(reportType, data);
+
+        await loadGeneratedReports();
+
+    } catch (error) {
+        console.error("Generate report failed:", error);
+
+        elements.reportView.innerHTML = `
+            <div class="report-error">
+                ${escapeHTML(error.message)}
+            </div>
+        `;
+
+        elements.pdfButton.disabled = true;
+
+        showStatus(error.message, "error");
 
     } finally {
         reportState.loading = false;
-        refreshButton.disabled = false;
+        setLoading(false);
     }
 }
 
 /* =====================================================
-   OVERVIEW
+   SAVE GENERATED REPORT
 ===================================================== */
 
-async function loadOverview() {
-    const requests = await Promise.allSettled([
-        apiGet(buildReportURL("dashboard")),
-        apiGet(buildReportURL("monthly-sales")),
-        apiGet(buildReportURL("inventory", false)),
-        apiGet(
-            buildReportURL("top-selling-products") +
-            "&topN=5"
-        )
-    ]);
+async function saveGeneratedReport(reportType, data) {
+    const config = REPORT_CONFIG[reportType];
 
-    const [
-        dashboardResult,
-        monthlyResult,
-        inventoryResult,
-        topResult
-    ] = requests;
+    const payload = {
+        reportName: config.title,
+        reportType: reportType.toUpperCase(),
+        reportData: JSON.stringify(data),
+        startDate: reportType === "inventory"
+            ? null
+            : elements.startDate.value,
+        endDate: reportType === "inventory"
+            ? null
+            : elements.endDate.value
+    };
 
-    const failed = [];
+    const saved = await requestJSON(
+        "/api/generated-reports",
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(payload)
+        }
+    );
 
-    if (dashboardResult.status === "fulfilled") {
-        reportState.data.dashboard = dashboardResult.value;
-    } else {
-        failed.push("Dashboard");
-    }
+    reportState.generatedReportId = saved.id;
+}
 
-    if (monthlyResult.status === "fulfilled") {
-        reportState.data.monthly = monthlyResult.value;
-    } else {
-        failed.push("Monthly Sales");
-    }
+/* =====================================================
+   LOAD GENERATED REPORTS
+===================================================== */
 
-    if (inventoryResult.status === "fulfilled") {
-        reportState.data.inventory = inventoryResult.value;
-    } else {
-        failed.push("Inventory");
-    }
-
-    if (topResult.status === "fulfilled") {
-        reportState.data.topProducts = topResult.value;
-    } else {
-        failed.push("Top Products");
-    }
-
-    renderOverview();
-
-    if (failed.length) {
-        setStatus(
-            `Some overview data could not be loaded: ${failed.join(", ")}.`,
-            true
+async function loadGeneratedReports() {
+    try {
+        const reports = await requestJSON(
+            "/api/generated-reports"
         );
 
-        // A partial overview is not considered a successful report.
-        throw new Error(
-            `Unable to load: ${failed.join(", ")}.`
+        renderGeneratedReports(
+            Array.isArray(reports) ? reports : []
         );
+
+    } catch (error) {
+        console.error("Load generated reports failed:", error);
+
+        elements.generatedBody.innerHTML = `
+            <tr>
+                <td colspan="5" class="table-empty">
+                    Unable to load generated reports.
+                </td>
+            </tr>
+        `;
     }
 }
 
-function renderOverview() {
-    const dashboard = reportState.data.dashboard;
-    const inventory = reportState.data.inventory;
-    const monthly = reportState.data.monthly;
-    const top = reportState.data.topProducts;
+function renderGeneratedReports(reports) {
+    elements.generatedCount.textContent =
+        `${reports.length} Reports`;
 
-    const metrics = dashboard ? [
-        {
-            label: "Total Sales",
-            value: formatCurrency(dashboard.totalSales),
-            description: `${formatNumber(dashboard.totalSalesTransactions)} completed transactions`
-        },
-        {
-            label: "Total Purchases",
-            value: formatCurrency(dashboard.totalPurchases),
-            description: `${formatNumber(dashboard.totalPurchaseTransactions)} valid transactions`
-        },
-        {
-            label: "Total Products",
-            value: formatNumber(dashboard.totalProducts),
-            description: "Active products"
-        },
-        {
-            label: "Low Stock",
-            value: formatNumber(dashboard.lowStockCount),
-            description: `${formatNumber(dashboard.outOfStockCount)} out of stock`
+    if (!reports.length) {
+        elements.generatedBody.innerHTML = `
+            <tr>
+                <td colspan="5" class="table-empty">
+                    No generated reports found.
+                </td>
+            </tr>
+        `;
+
+        return;
+    }
+
+    elements.generatedBody.innerHTML = reports.map(report => {
+        const reportType = String(
+            report.reportType || ""
+        ).replace(/_/g, " ");
+
+        const period = report.startDate && report.endDate
+            ? `${formatDate(report.startDate)} - ${formatDate(report.endDate)}`
+            : "Current Stock";
+
+        return `
+            <tr>
+                <td class="primary-cell">
+                    ${escapeHTML(report.reportName)}
+                </td>
+
+                <td>
+                    ${escapeHTML(reportType)}
+                </td>
+
+                <td>
+                    ${escapeHTML(period)}
+                </td>
+
+                <td>
+                    ${escapeHTML(formatDateTime(report.generatedAt))}
+                </td>
+
+                <td>
+                    <div class="generated-actions">
+
+                        <button
+                            class="generated-action"
+                            data-action="view"
+                            data-id="${report.id}">
+                            View
+                        </button>
+
+                        <button
+                            class="generated-action generated-action--delete"
+                            data-action="delete"
+                            data-id="${report.id}">
+                            Delete
+                        </button>
+
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+}
+
+/* =====================================================
+   VIEW / DELETE GENERATED REPORT
+===================================================== */
+
+async function handleGeneratedReportAction(event) {
+    const button = event.target.closest("button[data-action]");
+
+    if (!button) return;
+
+    const id = button.dataset.id;
+    const action = button.dataset.action;
+
+    if (!id) return;
+
+    if (action === "view") {
+        await viewGeneratedReport(id);
+    }
+
+    if (action === "delete") {
+        await deleteGeneratedReport(id);
+    }
+}
+
+async function viewGeneratedReport(id) {
+    try {
+        const report = await requestJSON(
+            `/api/generated-reports/${id}`
+        );
+
+        const data = typeof report.reportData === "string"
+            ? JSON.parse(report.reportData)
+            : report.reportData;
+
+        const reportType = String(
+            report.reportType || ""
+        ).toLowerCase().replace(/_/g, "-");
+
+        if (!REPORT_CONFIG[reportType]) {
+            throw new Error("Unsupported saved report type.");
         }
-    ] : [];
 
-    let html = metrics.length
-        ? renderMetricCards(metrics)
-        : renderInlineError("Dashboard statistics are unavailable.");
+        reportState.current = reportType;
+        reportState.data = data;
+        reportState.generatedReportId = report.id;
 
-    html += `
+        document.querySelectorAll(".report-type-card").forEach(button => {
+            button.classList.toggle(
+                "is-active",
+                button.dataset.report === reportType
+            );
+        });
+
+        updateReportParameters();
+
+        if (report.startDate) {
+            elements.startDate.value = report.startDate;
+        }
+
+        if (report.endDate) {
+            elements.endDate.value = report.endDate;
+        }
+
+        elements.reportTitle.textContent = report.reportName;
+
+        elements.reportSubtitle.textContent =
+            "Viewing previously generated report.";
+
+        updateReportPeriod(reportType, data);
+
+        renderReport(reportType, data);
+
+        elements.pdfButton.disabled = false;
+
+        hideStatus();
+
+        document.querySelector(".report-output-section")
+            .scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+            });
+
+    } catch (error) {
+        console.error("View generated report failed:", error);
+        showStatus(error.message, "error");
+    }
+}
+
+async function deleteGeneratedReport(id) {
+    if (!confirm("Are you sure you want to delete this generated report?")) {
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `/api/generated-reports/${id}`,
+            {
+                method: "DELETE"
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to delete generated report.");
+        }
+
+        if (String(reportState.generatedReportId) === String(id)) {
+            reportState.generatedReportId = null;
+        }
+
+        await loadGeneratedReports();
+
+        showStatus("Report deleted successfully.", "success");
+
+    } catch (error) {
+        console.error("Delete report failed:", error);
+        showStatus(error.message, "error");
+    }
+}
+
+/* =====================================================
+   REFRESH
+===================================================== */
+
+async function refreshReports() {
+    await loadGeneratedReports();
+
+    if (reportState.data) {
+        await generateReport();
+    }
+}
+
+/* =====================================================
+   RENDER REPORT
+===================================================== */
+
+function renderReport(type, data) {
+    destroyAllCharts();
+
+    switch (type) {
+        case "dashboard":
+            renderDashboardReport(data);
+            break;
+
+        case "sales":
+            renderSalesReport(data);
+            break;
+
+        case "purchases":
+            renderPurchaseReport(data);
+            break;
+
+        case "profit":
+            renderProfitReport(data);
+            break;
+
+        case "inventory":
+            renderInventoryReport(data);
+            break;
+
+        case "top-selling-products":
+            renderTopProductsReport(data);
+            break;
+
+        case "monthly-sales":
+            renderMonthlySalesReport(data);
+            break;
+
+        default:
+            throw new Error("Unknown report type.");
+    }
+}
+
+/* =====================================================
+   OVERVIEW REPORT
+===================================================== */
+
+function renderDashboardReport(data) {
+    elements.reportView.innerHTML = `
+        <div class="report-metric-grid">
+
+            ${metricCard(
+        "Total Sales",
+        formatCurrency(data.totalSales),
+        `${formatNumber(data.totalSalesTransactions)} transactions`
+    )}
+
+            ${metricCard(
+        "Total Purchases",
+        formatCurrency(data.totalPurchases),
+        `${formatNumber(data.totalPurchaseTransactions)} transactions`
+    )}
+
+            ${metricCard(
+        "Total Products",
+        formatNumber(data.totalProducts),
+        "Active products"
+    )}
+
+            ${metricCard(
+        "Low Stock",
+        formatNumber(data.lowStockCount),
+        "Products requiring attention"
+    )}
+
+        </div>
+
         <div class="report-grid-two">
-            <section class="report-card">
-                <div class="report-card-heading">
-                    <div>
-                        <h3>Monthly Sales</h3>
-                        <p>Completed sales by month</p>
-                    </div>
+
+            <div class="report-card">
+                <h3>Sales & Purchases</h3>
+
+                <div class="report-chart-wrap">
+                    <canvas id="overview-financial-chart"></canvas>
                 </div>
+            </div>
 
-                ${
-        monthly
-            ? `<div class="report-chart-wrap">
-                               <canvas id="overview-monthly-chart"></canvas>
-                           </div>`
-            : renderInlineError("Monthly sales data unavailable.")
-    }
-            </section>
+            <div class="report-card">
+                <h3>Inventory Stock Status</h3>
 
-            <section class="report-card">
-                <div class="report-card-heading">
-                    <div>
-                        <h3>Current Stock Status</h3>
-                        <p>Active product stock levels</p>
-                    </div>
+                <div class="report-chart-wrap">
+                    <canvas id="overview-stock-chart"></canvas>
                 </div>
+            </div>
 
-                ${
-        inventory
-            ? `<div class="report-chart-wrap report-chart-wrap--small">
-                               <canvas id="overview-stock-chart"></canvas>
-                           </div>
-
-                           <div class="inventory-summary-list">
-                               <div class="inventory-summary-row">
-                                   <span>Total Products</span>
-                                   <strong>${formatNumber(inventory.totalProducts)}</strong>
-                               </div>
-
-                               <div class="inventory-summary-row">
-                                   <span>Total Quantity</span>
-                                   <strong>${formatNumber(inventory.totalQuantity)}</strong>
-                               </div>
-
-                               <div class="inventory-summary-row">
-                                   <span>Inventory Value</span>
-                                   <strong>${formatCurrency(inventory.totalInventoryValue)}</strong>
-                               </div>
-
-                               <div class="inventory-summary-row">
-                                   <span>Low Stock</span>
-                                   <strong>${formatNumber(inventory.lowStockCount)}</strong>
-                               </div>
-
-                               <div class="inventory-summary-row">
-                                   <span>Out of Stock</span>
-                                   <strong>${formatNumber(inventory.outOfStockCount)}</strong>
-                               </div>
-                           </div>`
-            : renderInlineError("Inventory data unavailable.")
-    }
-            </section>
         </div>
     `;
 
-    html += top
-        ? renderTopProductsTable(
-            top.products || [],
-            "Top 5 Selling Products"
-        )
-        : renderInlineError("Top selling products are unavailable.");
+    createBarChart(
+        "overview-financial-chart",
+        ["Sales", "Purchases"],
+        [
+            safeNumber(data.totalSales),
+            safeNumber(data.totalPurchases)
+        ],
+        "Amount"
+    );
 
-    document.getElementById("report-view").innerHTML = html;
-
-    if (monthly) {
-        renderMonthlyChart(
-            "overview-monthly-chart",
-            monthly.chartData || []
-        );
-    }
-
-    if (inventory) {
-        renderStockChart(
-            "overview-stock-chart",
-            inventory
-        );
-    }
+    createDoughnutChart(
+        "overview-stock-chart",
+        ["Normal", "Low Stock", "Out of Stock"],
+        [
+            Math.max(
+                0,
+                safeNumber(data.totalProducts) -
+                safeNumber(data.lowStockCount) -
+                safeNumber(data.outOfStockCount)
+            ),
+            safeNumber(data.lowStockCount),
+            safeNumber(data.outOfStockCount)
+        ]
+    );
 }
 
 /* =====================================================
    SALES REPORT
 ===================================================== */
 
-async function loadSalesReport() {
-    const data = await apiGet(
-        buildReportURL("sales")
-    );
-
-    reportState.data.sales = data;
-
-    renderSalesReport(data);
-}
-
 function renderSalesReport(data) {
     const sales = Array.isArray(data.sales)
         ? data.sales
         : [];
 
-    const metrics = [
-        {
-            label: "Total Sales",
-            value: formatCurrency(data.totalSales),
-            description: "Completed sales amount"
-        },
-        {
-            label: "Total Transactions",
-            value: formatNumber(data.totalTransactions),
-            description: "Completed sales transactions"
-        }
-    ];
+    elements.reportView.innerHTML = `
 
-    document.getElementById("report-view").innerHTML = `
-        ${renderMetricCards(metrics)}
+        <div class="report-metric-grid">
 
-        ${renderTransactionTable({
-        title: "Sales Transactions",
-        records: sales,
-        numberKey: "salesNumber",
-        dateKey: "salesDate",
-        amountKey: "totalAmount",
-        statusKey: "status"
-    })}
+            ${metricCard(
+        "Total Sales",
+        formatCurrency(data.totalSales),
+        "Total completed sales"
+    )}
+
+            ${metricCard(
+        "Transactions",
+        formatNumber(data.totalTransactions),
+        "Completed transactions"
+    )}
+
+            ${metricCard(
+        "Average Sale",
+        formatCurrency(
+            safeNumber(data.totalSales) /
+            Math.max(1, safeNumber(data.totalTransactions))
+        ),
+        "Average transaction value"
+    )}
+
+        </div>
+
+        ${renderTable(
+        "Sales Transactions",
+        sales.length,
+        ["Sales Number", "Sales Date", "Total Amount", "Status"],
+        sales.map(item => [
+            escapeHTML(item.salesNumber),
+            formatDateTime(item.salesDate),
+            formatCurrency(item.totalAmount),
+            statusBadge(item.status)
+        ])
+    )}
+
     `;
 }
 
@@ -797,45 +772,50 @@ function renderSalesReport(data) {
    PURCHASE REPORT
 ===================================================== */
 
-async function loadPurchaseReport() {
-    const data = await apiGet(
-        buildReportURL("purchases")
-    );
-
-    reportState.data.purchases = data;
-
-    renderPurchaseReport(data);
-}
-
 function renderPurchaseReport(data) {
     const purchases = Array.isArray(data.purchases)
         ? data.purchases
         : [];
 
-    const metrics = [
-        {
-            label: "Total Purchases",
-            value: formatCurrency(data.totalPurchases),
-            description: "Received and partially received purchase amount"
-        },
-        {
-            label: "Total Transactions",
-            value: formatNumber(data.totalTransactions),
-            description: "Valid purchase transactions"
-        }
-    ];
+    elements.reportView.innerHTML = `
 
-    document.getElementById("report-view").innerHTML = `
-        ${renderMetricCards(metrics)}
+        <div class="report-metric-grid">
 
-        ${renderTransactionTable({
-        title: "Purchase Transactions",
-        records: purchases,
-        numberKey: "purchaseNumber",
-        dateKey: "purchaseDate",
-        amountKey: "totalAmount",
-        statusKey: "status"
-    })}
+            ${metricCard(
+        "Total Purchases",
+        formatCurrency(data.totalPurchases),
+        "Total received purchases"
+    )}
+
+            ${metricCard(
+        "Transactions",
+        formatNumber(data.totalTransactions),
+        "Purchase transactions"
+    )}
+
+            ${metricCard(
+        "Average Purchase",
+        formatCurrency(
+            safeNumber(data.totalPurchases) /
+            Math.max(1, safeNumber(data.totalTransactions))
+        ),
+        "Average purchase value"
+    )}
+
+        </div>
+
+        ${renderTable(
+        "Purchase Transactions",
+        purchases.length,
+        ["Purchase Number", "Purchase Date", "Total Amount", "Status"],
+        purchases.map(item => [
+            escapeHTML(item.purchaseNumber),
+            formatDateTime(item.purchaseDate),
+            formatCurrency(item.totalAmount),
+            statusBadge(item.status)
+        ])
+    )}
+
     `;
 }
 
@@ -843,214 +823,208 @@ function renderPurchaseReport(data) {
    PROFIT REPORT
 ===================================================== */
 
-async function loadProfitReport() {
-    const data = await apiGet(
-        buildReportURL("profit")
-    );
-
-    reportState.data.profit = data;
-
-    renderProfitReport(data);
-}
-
 function renderProfitReport(data) {
-    const metrics = [
-        {
-            label: "Total Revenue",
-            value: formatCurrency(data.totalRevenue),
-            description: "Revenue from completed sales"
-        },
-        {
-            label: "Total Cost",
-            value: formatCurrency(data.totalCost),
-            description: "Calculated product cost"
-        },
-        {
-            label: "Gross Profit",
-            value: formatCurrency(data.grossProfit),
-            description: "Revenue minus cost"
-        }
-    ];
+    elements.reportView.innerHTML = `
 
-    document.getElementById("report-view").innerHTML = `
-        ${renderMetricCards(metrics)}
+        <div class="report-metric-grid">
 
-        <section class="report-card">
-            <div class="report-card-heading">
-                <div>
-                    <h3>Profit Breakdown</h3>
-                    <p>Based on the selected date range</p>
-                </div>
-            </div>
+            ${metricCard(
+        "Total Revenue",
+        formatCurrency(data.totalRevenue),
+        "Revenue from completed sales"
+    )}
 
-            <div class="report-chart-wrap report-chart-wrap--small">
+            ${metricCard(
+        "Total Cost",
+        formatCurrency(data.totalCost),
+        "Product cost"
+    )}
+
+            ${metricCard(
+        "Gross Profit",
+        formatCurrency(data.grossProfit),
+        "Revenue minus cost"
+    )}
+
+            ${metricCard(
+        "Gross Profit Margin",
+        `${safeNumber(data.totalRevenue) > 0
+            ? (
+                safeNumber(data.grossProfit) /
+                safeNumber(data.totalRevenue) * 100
+            ).toFixed(2)
+            : "0.00"}%`,
+        "Gross profit percentage"
+    )}
+
+        </div>
+
+        <div class="report-card">
+
+            <h3>Financial Performance</h3>
+
+            <div class="report-chart-wrap">
                 <canvas id="profit-chart"></canvas>
             </div>
-        </section>
+
+        </div>
+
     `;
 
-    renderProfitChart("profit-chart", data);
+    createBarChart(
+        "profit-chart",
+        ["Revenue", "Cost", "Gross Profit"],
+        [
+            safeNumber(data.totalRevenue),
+            safeNumber(data.totalCost),
+            safeNumber(data.grossProfit)
+        ],
+        "Amount"
+    );
 }
 
 /* =====================================================
    INVENTORY REPORT
 ===================================================== */
 
-async function loadInventoryReport() {
-    const data = await apiGet(
-        buildReportURL("inventory", false)
-    );
-
-    reportState.data.inventory = data;
-
-    renderInventoryReport(data);
-}
-
 function renderInventoryReport(data) {
     const products = Array.isArray(data.products)
         ? data.products
         : [];
 
-    const metrics = [
-        {
-            label: "Total Products",
-            value: formatNumber(data.totalProducts),
-            description: "Active products"
-        },
-        {
-            label: "Total Quantity",
-            value: formatNumber(data.totalQuantity),
-            description: "Current inventory quantity"
-        },
-        {
-            label: "Inventory Value",
-            value: formatCurrency(data.totalInventoryValue),
-            description: "Quantity multiplied by cost price"
-        },
-        {
-            label: "Low Stock",
-            value: formatNumber(data.lowStockCount),
-            description: `${formatNumber(data.outOfStockCount)} out of stock`
-        }
-    ];
+    elements.reportView.innerHTML = `
 
-    document.getElementById("report-view").innerHTML = `
-        ${renderMetricCards(metrics)}
+        <div class="report-metric-grid">
 
-        <div class="report-grid-two">
-            <section class="report-card">
-                <div class="report-card-heading">
-                    <div>
-                        <h3>Stock Status</h3>
-                        <p>Product count by stock status</p>
-                    </div>
-                </div>
+            ${metricCard(
+        "Total Products",
+        formatNumber(data.totalProducts),
+        "Active products"
+    )}
 
-                <div class="report-chart-wrap report-chart-wrap--small">
-                    <canvas id="inventory-stock-chart"></canvas>
-                </div>
-            </section>
+            ${metricCard(
+        "Total Quantity",
+        formatNumber(data.totalQuantity),
+        "Units in stock"
+    )}
 
-            <section class="report-card">
-                <div class="report-card-heading">
-                    <div>
-                        <h3>Inventory Summary</h3>
-                        <p>Current stock overview</p>
-                    </div>
-                </div>
+            ${metricCard(
+        "Inventory Value",
+        formatCurrency(data.totalInventoryValue),
+        "Total cost valuation"
+    )}
 
-                <div class="inventory-summary-list">
-                    <div class="inventory-summary-row">
-                        <span>Total Products</span>
-                        <strong>${formatNumber(data.totalProducts)}</strong>
-                    </div>
+            ${metricCard(
+        "Out of Stock",
+        formatNumber(data.outOfStockCount),
+        "Products unavailable"
+    )}
 
-                    <div class="inventory-summary-row">
-                        <span>Total Quantity</span>
-                        <strong>${formatNumber(data.totalQuantity)}</strong>
-                    </div>
-
-                    <div class="inventory-summary-row">
-                        <span>Total Inventory Value</span>
-                        <strong>${formatCurrency(data.totalInventoryValue)}</strong>
-                    </div>
-
-                    <div class="inventory-summary-row">
-                        <span>Low Stock</span>
-                        <strong>${formatNumber(data.lowStockCount)}</strong>
-                    </div>
-
-                    <div class="inventory-summary-row">
-                        <span>Out of Stock</span>
-                        <strong>${formatNumber(data.outOfStockCount)}</strong>
-                    </div>
-                </div>
-            </section>
         </div>
 
-        ${renderInventoryTable(products)}
+        <div class="report-card" style="margin-bottom:16px">
+
+            <h3>Stock Status Distribution</h3>
+
+            <div class="report-chart-wrap">
+                <canvas id="inventory-chart"></canvas>
+            </div>
+
+        </div>
+
+        ${renderTable(
+        "Inventory Details",
+        products.length,
+        [
+            "Product Code",
+            "Product Name",
+            "Quantity",
+            "Minimum Stock",
+            "Cost Price",
+            "Stock Value",
+            "Status"
+        ],
+        products.map(item => [
+            escapeHTML(item.productCode),
+            escapeHTML(item.productName),
+            formatNumber(item.quantity),
+            formatNumber(item.minimumStock),
+            formatCurrency(item.costPrice),
+            formatCurrency(item.stockValue),
+            statusBadge(item.stockStatus)
+        ])
+    )}
+
     `;
 
-    renderStockChart("inventory-stock-chart", data);
+    createDoughnutChart(
+        "inventory-chart",
+        ["Normal", "Low Stock", "Out of Stock"],
+        [
+            products.filter(p => p.stockStatus === "NORMAL").length,
+            safeNumber(data.lowStockCount),
+            safeNumber(data.outOfStockCount)
+        ]
+    );
 }
 
 /* =====================================================
    TOP SELLING PRODUCTS
 ===================================================== */
 
-async function loadTopProductsReport() {
-    const url =
-        `${buildReportURL("top-selling-products")}&topN=${reportState.topN}`;
-
-    const data = await apiGet(url);
-
-    reportState.data.topProducts = data;
-
-    renderTopProductsReport(data);
-}
-
 function renderTopProductsReport(data) {
     const products = Array.isArray(data.products)
         ? data.products
         : [];
 
-    const totalQuantity = products.reduce(
-        (total, product) =>
-            total + safeNumber(product.totalQuantity),
-        0
-    );
+    elements.reportView.innerHTML = `
 
-    const totalSales = products.reduce(
-        (total, product) =>
-            total + safeNumber(product.totalSales),
-        0
-    );
+        <div class="report-metric-grid">
 
-    const metrics = [
-        {
-            label: "Products Displayed",
-            value: formatNumber(products.length),
-            description: `Top ${formatNumber(data.topN)} products`
-        },
-        {
-            label: "Total Quantity Sold",
-            value: formatNumber(totalQuantity),
-            description: "Quantity sold by listed products"
-        },
-        {
-            label: "Total Sales",
-            value: formatCurrency(totalSales),
-            description: "Sales amount of listed products"
-        }
-    ];
-
-    document.getElementById("report-view").innerHTML = `
-        ${renderMetricCards(metrics)}
-
-        ${renderTopProductsTable(
-        products,
-        "Top Selling Products"
+            ${metricCard(
+        "Products Ranked",
+        formatNumber(products.length),
+        `Top ${formatNumber(data.topN)} products`
     )}
+
+            ${metricCard(
+        "Total Quantity Sold",
+        formatNumber(
+            products.reduce(
+                (total, item) =>
+                    total + safeNumber(item.totalQuantity),
+                0
+            )
+        ),
+        "Combined quantity sold"
+    )}
+
+            ${metricCard(
+        "Total Sales Value",
+        formatCurrency(
+            products.reduce(
+                (total, item) =>
+                    total + safeNumber(item.totalSales),
+                0
+            )
+        ),
+        "Sales value of ranked products"
+    )}
+
+        </div>
+
+        ${renderTable(
+        "Top Selling Products",
+        products.length,
+        ["Rank", "Product Name", "Quantity Sold", "Total Sales"],
+        products.map((item, index) => [
+            index + 1,
+            escapeHTML(item.productName),
+            formatNumber(item.totalQuantity),
+            formatCurrency(item.totalSales)
+        ])
+    )}
+
     `;
 }
 
@@ -1058,334 +1032,139 @@ function renderTopProductsReport(data) {
    MONTHLY SALES
 ===================================================== */
 
-async function loadMonthlySalesReport() {
-    const data = await apiGet(
-        buildReportURL("monthly-sales")
-    );
-
-    reportState.data.monthly = data;
-
-    renderMonthlySalesReport(data);
-}
-
 function renderMonthlySalesReport(data) {
     const chartData = Array.isArray(data.chartData)
         ? data.chartData
         : [];
 
-    const totalSales = chartData.reduce(
-        (total, item) =>
-            total + safeNumber(item.totalSales),
-        0
-    );
+    elements.reportView.innerHTML = `
 
-    const metrics = [
-        {
-            label: "Total Sales",
-            value: formatCurrency(totalSales),
-            description: "Total of returned monthly sales data"
-        },
-        {
-            label: "Months With Sales",
-            value: formatNumber(chartData.length),
-            description: "Months returned by Backend"
-        }
-    ];
+        <div class="report-metric-grid">
 
-    document.getElementById("report-view").innerHTML = `
-        ${renderMetricCards(metrics)}
+            ${metricCard(
+        "Total Months",
+        formatNumber(chartData.length),
+        "Months with sales transactions"
+    )}
 
-        <section class="report-card">
-            <div class="report-card-heading">
-                <div>
-                    <h3>Monthly Sales Performance</h3>
-                    <p>Completed sales grouped by month</p>
-                </div>
-            </div>
+            ${metricCard(
+        "Total Sales",
+        formatCurrency(
+            chartData.reduce(
+                (total, item) =>
+                    total + safeNumber(item.totalSales),
+                0
+            )
+        ),
+        "Combined monthly sales"
+    )}
+
+        </div>
+
+        <div class="report-card" style="margin-bottom:16px">
+
+            <h3>Monthly Sales Performance</h3>
 
             <div class="report-chart-wrap">
                 <canvas id="monthly-sales-chart"></canvas>
             </div>
-        </section>
 
-        ${renderMonthlySalesTable(chartData)}
+        </div>
+
+        ${renderTable(
+        "Monthly Sales Records",
+        chartData.length,
+        ["Month", "Total Sales"],
+        chartData.map(item => [
+            formatMonth(item.month),
+            formatCurrency(item.totalSales)
+        ])
+    )}
+
     `;
 
-    renderMonthlyChart(
+    createBarChart(
         "monthly-sales-chart",
-        chartData
+        chartData.map(item => formatMonth(item.month)),
+        chartData.map(item => safeNumber(item.totalSales)),
+        "Monthly Sales"
     );
 }
 
 /* =====================================================
-   HTML RENDER HELPERS
+   HTML HELPERS
 ===================================================== */
 
-function renderMetricCards(metrics) {
-    if (!metrics.length) return "";
-
+function metricCard(label, value, description) {
     return `
-        <div class="report-metric-grid">
-            ${metrics.map(metric => `
-                <article class="report-metric-card">
-                    <span class="report-metric-label">
-                        ${escapeHTML(metric.label)}
-                    </span>
+        <div class="report-metric-card">
 
-                    <strong class="report-metric-value">
-                        ${escapeHTML(metric.value)}
-                    </strong>
+            <span class="report-metric-label">
+                ${escapeHTML(label)}
+            </span>
 
-                    <span class="report-metric-description">
-                        ${escapeHTML(metric.description)}
-                    </span>
-                </article>
-            `).join("")}
+            <strong class="report-metric-value">
+                ${escapeHTML(value)}
+            </strong>
+
+            <span class="report-metric-description">
+                ${escapeHTML(description)}
+            </span>
+
         </div>
     `;
 }
 
-function renderInlineError(message) {
-    return `
-        <div class="report-empty">
-            ${escapeHTML(message)}
-        </div>
-    `;
-}
+function renderTable(title, count, headers, rows) {
+    const headerHTML = headers.map(header => `
+        <th>${escapeHTML(header)}</th>
+    `).join("");
 
-function renderEmptyTableRow(columnCount) {
-    return `
-        <tr>
-            <td colspan="${columnCount}" class="report-table-empty">
-                No records found for this report.
-            </td>
-        </tr>
-    `;
-}
-
-/* =====================================================
-   TRANSACTION TABLE
-===================================================== */
-
-function renderTransactionTable(config) {
-    const records = Array.isArray(config.records)
-        ? config.records
-        : [];
-
-    const rows = records.length
-        ? records.map(record => `
+    const rowsHTML = rows.length
+        ? rows.map(row => `
             <tr>
-                <td class="primary-cell">
-                    ${escapeHTML(record[config.numberKey] ?? "—")}
-                </td>
-
-                <td>
-                    ${escapeHTML(formatDate(record[config.dateKey]))}
-                </td>
-
-                <td class="text-right">
-                    ${escapeHTML(formatCurrency(record[config.amountKey]))}
-                </td>
-
-                <td>
-                    ${renderStatusBadge(record[config.statusKey])}
-                </td>
+                ${row.map(cell => `
+                    <td>${cell}</td>
+                `).join("")}
             </tr>
         `).join("")
-        : renderEmptyTableRow(4);
-
-    return `
-        <section class="report-table-card">
-            <div class="report-table-heading">
-                <h3>${escapeHTML(config.title)}</h3>
-                <span>${formatNumber(records.length)} records</span>
-            </div>
-
-            <div class="report-table-scroll">
-                <table class="report-table">
-                    <thead>
-                        <tr>
-                            <th>Document Number</th>
-                            <th>Date</th>
-                            <th class="text-right">Amount</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>${rows}</tbody>
-                </table>
-            </div>
-        </section>
-    `;
-}
-
-/* =====================================================
-   INVENTORY TABLE
-===================================================== */
-
-function renderInventoryTable(products) {
-    const rows = products.length
-        ? products.map(product => `
+        : `
             <tr>
-                <td>
-                    ${escapeHTML(product.productCode ?? "—")}
-                </td>
-
-                <td class="primary-cell">
-                    ${escapeHTML(product.productName ?? "—")}
-                </td>
-
-                <td class="text-right">
-                    ${formatNumber(product.quantity)}
-                </td>
-
-                <td class="text-right">
-                    ${formatNumber(product.minimumStock)}
-                </td>
-
-                <td class="text-right">
-                    ${formatCurrency(product.costPrice)}
-                </td>
-
-                <td class="text-right">
-                    ${formatCurrency(product.stockValue)}
-                </td>
-
-                <td>
-                    ${renderStatusBadge(product.stockStatus)}
+                <td colspan="${headers.length}" class="table-empty">
+                    No records found.
                 </td>
             </tr>
-        `).join("")
-        : renderEmptyTableRow(7);
+        `;
 
     return `
-        <section class="report-table-card">
-            <div class="report-table-heading">
-                <h3>Inventory Products</h3>
-                <span>${formatNumber(products.length)} products</span>
-            </div>
+        <div class="report-table-card">
 
-            <div class="report-table-scroll">
-                <table class="report-table">
-                    <thead>
-                        <tr>
-                            <th>Product Code</th>
-                            <th>Product Name</th>
-                            <th class="text-right">Quantity</th>
-                            <th class="text-right">Minimum Stock</th>
-                            <th class="text-right">Cost Price</th>
-                            <th class="text-right">Stock Value</th>
-                            <th>Stock Status</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>${rows}</tbody>
-                </table>
-            </div>
-        </section>
-    `;
-}
-
-/* =====================================================
-   TOP PRODUCTS TABLE
-===================================================== */
-
-function renderTopProductsTable(products, title) {
-    const rows = products.length
-        ? products.map((product, index) => `
-            <tr>
-                <td class="text-center">
-                    ${index + 1}
-                </td>
-
-                <td class="primary-cell">
-                    ${escapeHTML(product.productName ?? "—")}
-                </td>
-
-                <td class="text-right">
-                    ${formatNumber(product.totalQuantity)}
-                </td>
-
-                <td class="text-right">
-                    ${formatCurrency(product.totalSales)}
-                </td>
-            </tr>
-        `).join("")
-        : renderEmptyTableRow(4);
-
-    return `
-        <section class="report-table-card">
             <div class="report-table-heading">
                 <h3>${escapeHTML(title)}</h3>
-                <span>${formatNumber(products.length)} products</span>
+                <span>${formatNumber(count)} Records</span>
             </div>
 
             <div class="report-table-scroll">
+
                 <table class="report-table">
+
                     <thead>
-                        <tr>
-                            <th class="text-center">Rank</th>
-                            <th>Product Name</th>
-                            <th class="text-right">Quantity Sold</th>
-                            <th class="text-right">Total Sales</th>
-                        </tr>
+                        <tr>${headerHTML}</tr>
                     </thead>
 
-                    <tbody>${rows}</tbody>
+                    <tbody>${rowsHTML}</tbody>
+
                 </table>
+
             </div>
-        </section>
+
+        </div>
     `;
 }
 
-/* =====================================================
-   MONTHLY SALES TABLE
-===================================================== */
-
-function renderMonthlySalesTable(chartData) {
-    const rows = chartData.length
-        ? chartData.map(item => `
-            <tr>
-                <td class="primary-cell">
-                    ${escapeHTML(formatMonth(item.month))}
-                </td>
-
-                <td class="text-right">
-                    ${formatCurrency(item.totalSales)}
-                </td>
-            </tr>
-        `).join("")
-        : renderEmptyTableRow(2);
-
-    return `
-        <section class="report-table-card">
-            <div class="report-table-heading">
-                <h3>Monthly Sales Records</h3>
-                <span>${formatNumber(chartData.length)} months</span>
-            </div>
-
-            <div class="report-table-scroll">
-                <table class="report-table">
-                    <thead>
-                        <tr>
-                            <th>Month</th>
-                            <th class="text-right">Total Sales</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>${rows}</tbody>
-                </table>
-            </div>
-        </section>
-    `;
-}
-
-/* =====================================================
-   STATUS BADGE
-===================================================== */
-
-function renderStatusBadge(status) {
-    const raw = String(status ?? "").toUpperCase();
+function statusBadge(status) {
+    const value = String(status ?? "")
+        .toUpperCase();
 
     const classMap = {
         COMPLETED: "completed",
@@ -1396,123 +1175,88 @@ function renderStatusBadge(status) {
         OUT_OF_STOCK: "out-of-stock"
     };
 
-    const badgeClass = classMap[raw] || "";
+    const badgeClass = classMap[value] || "";
 
     return `
         <span class="report-status-badge report-status-badge--${badgeClass}">
-            ${escapeHTML(formatStatus(raw))}
+            ${escapeHTML(value.replace(/_/g, " "))}
         </span>
     `;
 }
 
 /* =====================================================
-   CHART HELPERS
+   CHARTS
 ===================================================== */
 
-function destroyChart(canvasId) {
-    if (reportState.charts[canvasId]) {
-        reportState.charts[canvasId].destroy();
-        delete reportState.charts[canvasId];
+function destroyChart(id) {
+    if (reportState.charts[id]) {
+        reportState.charts[id].destroy();
+        delete reportState.charts[id];
     }
 }
 
-function chartBaseOptions() {
-    return {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                position: "bottom",
-                labels: {
-                    color: "#647587",
-                    boxWidth: 10,
-                    boxHeight: 10,
-                    padding: 17,
-                    font: {
-                        size: 11
-                    }
-                }
-            },
-            tooltip: {
-                callbacks: {
-                    label(context) {
-                        const value =
-                            context.parsed?.y ?? context.parsed;
-
-                        return `${context.dataset.label || context.label}: ${formatCurrency(value)}`;
-                    }
-                }
-            }
-        }
-    };
+function destroyAllCharts() {
+    Object.keys(reportState.charts).forEach(destroyChart);
 }
 
-function renderMonthlyChart(canvasId, chartData) {
-    const canvas = document.getElementById(canvasId);
+function createBarChart(id, labels, values, label) {
+    const canvas = document.getElementById(id);
 
     if (!canvas || typeof Chart === "undefined") return;
 
-    destroyChart(canvasId);
+    destroyChart(id);
 
-    const labels = chartData.map(
-        item => formatMonth(item.month)
-    );
-
-    const values = chartData.map(
-        item => safeNumber(item.totalSales)
-    );
-
-    reportState.charts[canvasId] = new Chart(canvas, {
+    reportState.charts[id] = new Chart(canvas, {
         type: "bar",
+
         data: {
             labels,
+
             datasets: [{
-                label: "Sales",
+                label,
                 data: values,
-                backgroundColor: "rgba(28, 103, 206, 0.78)",
-                borderColor: "#1c67ce",
-                borderWidth: 1,
+                backgroundColor: "#3479d4",
                 borderRadius: 5,
-                maxBarThickness: 42
+                maxBarThickness: 45
             }]
         },
+
         options: {
-            ...chartBaseOptions(),
+            responsive: true,
+            maintainAspectRatio: false,
+
             plugins: {
-                ...chartBaseOptions().plugins,
                 legend: {
                     display: false
                 },
+
                 tooltip: {
                     callbacks: {
                         label(context) {
-                            return `Sales: ${formatCurrency(context.parsed.y)}`;
+                            return formatCurrency(context.parsed.y);
                         }
                     }
                 }
             },
+
             scales: {
                 x: {
                     grid: {
                         display: false
-                    },
-                    ticks: {
-                        color: "#718296",
-                        font: {
-                            size: 10
-                        }
                     }
                 },
+
                 y: {
                     beginAtZero: true,
-                    grid: {
-                        color: "#e8edf3"
-                    },
+
                     ticks: {
-                        color: "#718296",
                         callback(value) {
                             return formatCurrency(value);
                         }
+                    },
+
+                    grid: {
+                        color: "#e8edf3"
                     }
                 }
             }
@@ -1520,41 +1264,21 @@ function renderMonthlyChart(canvasId, chartData) {
     });
 }
 
-function renderStockChart(canvasId, inventory) {
-    const canvas = document.getElementById(canvasId);
+function createDoughnutChart(id, labels, values) {
+    const canvas = document.getElementById(id);
 
     if (!canvas || typeof Chart === "undefined") return;
 
-    destroyChart(canvasId);
+    destroyChart(id);
 
-    const products = Array.isArray(inventory.products)
-        ? inventory.products
-        : [];
-
-    const normalCount = products.filter(
-        item => item.stockStatus === "NORMAL"
-    ).length;
-
-    const lowStockCount =
-        safeNumber(inventory.lowStockCount);
-
-    const outOfStockCount =
-        safeNumber(inventory.outOfStockCount);
-
-    reportState.charts[canvasId] = new Chart(canvas, {
+    reportState.charts[id] = new Chart(canvas, {
         type: "doughnut",
+
         data: {
-            labels: [
-                "Normal",
-                "Low Stock",
-                "Out of Stock"
-            ],
+            labels,
+
             datasets: [{
-                data: [
-                    normalCount,
-                    lowStockCount,
-                    outOfStockCount
-                ],
+                data: values,
                 backgroundColor: [
                     "#169b7c",
                     "#f5a524",
@@ -1564,94 +1288,22 @@ function renderStockChart(canvasId, inventory) {
                 hoverOffset: 5
             }]
         },
+
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            cutout: "68%",
+            cutout: "65%",
+
             plugins: {
                 legend: {
                     position: "bottom",
+
                     labels: {
+                        padding: 18,
+                        boxWidth: 11,
                         color: "#647587",
-                        padding: 16,
-                        boxWidth: 10,
                         font: {
-                            size: 10
-                        }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label(context) {
-                            return `${context.label}: ${formatNumber(context.parsed)} products`;
-                        }
-                    }
-                }
-            }
-        }
-    });
-}
-
-function renderProfitChart(canvasId, profit) {
-    const canvas = document.getElementById(canvasId);
-
-    if (!canvas || typeof Chart === "undefined") return;
-
-    destroyChart(canvasId);
-
-    reportState.charts[canvasId] = new Chart(canvas, {
-        type: "bar",
-        data: {
-            labels: [
-                "Revenue",
-                "Cost",
-                "Gross Profit"
-            ],
-            datasets: [{
-                label: "Amount",
-                data: [
-                    safeNumber(profit.totalRevenue),
-                    safeNumber(profit.totalCost),
-                    safeNumber(profit.grossProfit)
-                ],
-                backgroundColor: [
-                    "#1c67ce",
-                    "#8352e8",
-                    "#169b7c"
-                ],
-                borderRadius: 5,
-                maxBarThickness: 75
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: false
-                },
-                tooltip: {
-                    callbacks: {
-                        label(context) {
-                            return formatCurrency(context.parsed.y);
-                        }
-                    }
-                }
-            },
-            scales: {
-                x: {
-                    grid: {
-                        display: false
-                    }
-                },
-                y: {
-                    beginAtZero: true,
-                    grid: {
-                        color: "#e8edf3"
-                    },
-                    ticks: {
-                        callback(value) {
-                            return formatCurrency(value);
+                            size: 11
                         }
                     }
                 }
@@ -1664,349 +1316,217 @@ function renderProfitChart(canvasId, profit) {
    PDF EXPORT
 ===================================================== */
 
-async function exportCurrentReportPDF() {
-    const exportButton =
-        document.getElementById("export-pdf-button");
-
-    if (reportState.loading) {
-        setStatus(
-            "Please wait until the report finishes loading.",
-            true
-        );
+async function exportPDF() {
+    if (!reportState.data || reportState.loading) {
         return;
     }
-
-    if (!window.jspdf?.jsPDF) {
-        setStatus(
-            "PDF library is unavailable. Check your internet connection.",
-            true
-        );
-        return;
-    }
-
-    if (!document.querySelector(
-        "#report-view .report-card, " +
-        "#report-view .report-table-card, " +
-        "#report-view .report-metric-card"
-    )) {
-        setStatus(
-            "There is no report data to export.",
-            true
-        );
-        return;
-    }
-
-    exportButton.disabled = true;
-    exportButton.textContent = "Generating PDF...";
 
     try {
-        const { jsPDF } = window.jspdf;
+        validateReportParameters();
 
-        const doc = new jsPDF({
-            orientation: "landscape",
-            unit: "mm",
-            format: "a4"
-        });
+        elements.pdfButton.disabled = true;
+        elements.pdfButton.textContent = "Generating PDF...";
 
-        const pageWidth =
-            doc.internal.pageSize.getWidth();
+        const config = REPORT_CONFIG[reportState.current];
 
-        const pageHeight =
-            doc.internal.pageSize.getHeight();
+        const params = new URLSearchParams();
 
-        const margin = 14;
-
-        const title =
-            REPORT_CONFIG[reportState.current].title;
-
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(20);
-        doc.setTextColor(19, 46, 75);
-        doc.text("SmartStock", margin, 17);
-
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(9);
-        doc.setTextColor(105, 122, 140);
-        doc.text(
-            "INVENTORY MANAGEMENT SYSTEM",
-            margin,
-            23
-        );
-
-        doc.setFont("helvetica", "bold");
-        doc.setFontSize(16);
-        doc.setTextColor(28, 65, 101);
-        doc.text(title, margin, 34);
-
-        doc.setFont("helvetica", "normal");
-        doc.setFontSize(9);
-        doc.setTextColor(95, 110, 128);
-
-        const dateText =
-            reportState.current === "inventory"
-                ? "Date Range: Current Stock"
-                : `Date Range: ${formatDateRange()}`;
-
-        doc.text(dateText, margin, 41);
-
-        doc.text(
-            `Generated: ${new Date().toLocaleString("en-MY")}`,
-            pageWidth - margin,
-            41,
-            { align: "right" }
-        );
-
-        doc.setDrawColor(220, 228, 237);
-        doc.line(
-            margin,
-            46,
-            pageWidth - margin,
-            46
-        );
-
-        let y = 53;
-
-        addPDFMetrics(doc, margin, y);
-
-        y = doc.lastAutoTable
-            ? doc.lastAutoTable.finalY + 9
-            : y;
-
-        const chartCanvases = Array.from(
-            document.querySelectorAll(
-                "#report-view .report-chart-wrap canvas"
-            )
-        );
-
-        for (const canvas of chartCanvases) {
-            if (canvas.width <= 0 || canvas.height <= 0) {
-                continue;
-            }
-
-            const image =
-                canvas.toDataURL("image/png", 1);
-
-            const maxWidth = pageWidth - margin * 2;
-            const maxHeight = 65;
-
-            const ratio = Math.min(
-                maxWidth / canvas.width,
-                maxHeight / canvas.height
-            );
-
-            const imageWidth = canvas.width * ratio;
-            const imageHeight = canvas.height * ratio;
-
-            if (
-                y + imageHeight >
-                pageHeight - 18
-            ) {
-                doc.addPage();
-                y = 18;
-            }
-
-            doc.addImage(
-                image,
-                "PNG",
-                margin,
-                y,
-                imageWidth,
-                imageHeight
-            );
-
-            y += imageHeight + 8;
+        if (reportState.current !== "inventory") {
+            params.set("startDate", elements.startDate.value);
+            params.set("endDate", elements.endDate.value);
         }
 
-        const tables = Array.from(
-            document.querySelectorAll(
-                "#report-view table.report-table"
-            )
-        );
+        if (reportState.current === "top-selling-products") {
+            params.set("topN", elements.topN.value);
+        }
 
-        for (const table of tables) {
-            const heading = table
-                .closest(".report-table-card")
-                ?.querySelector(".report-table-heading h3")
-                ?.textContent || "Report Data";
+        const query = params.toString();
 
-            const head = Array.from(
-                table.querySelectorAll("thead tr")
-            ).map(row =>
-                Array.from(
-                    row.querySelectorAll("th")
-                ).map(cell =>
-                    cell.innerText.trim()
-                )
-            );
+        const url = query
+            ? `${config.pdf}?${query}`
+            : config.pdf;
 
-            const body = Array.from(
-                table.querySelectorAll("tbody tr")
-            )
-                .filter(row =>
-                    !row.querySelector(".report-table-empty")
-                )
-                .map(row =>
-                    Array.from(
-                        row.querySelectorAll("td")
-                    ).map(cell =>
-                        cell.innerText.trim()
-                    )
-                );
+        const response = await fetch(url);
 
-            if (!head.length) continue;
+        if (!response.ok) {
+            const text = await response.text();
 
-            if (y > pageHeight - 35) {
-                doc.addPage();
-                y = 18;
+            let message = "PDF generation failed.";
+
+            try {
+                const error = JSON.parse(text);
+                message = error.message || error.error || message;
+            } catch {
+                if (text) message = text;
             }
 
-            doc.setFont("helvetica", "bold");
-            doc.setFontSize(11);
-            doc.setTextColor(32, 57, 84);
-            doc.text(heading, margin, y);
-
-            doc.autoTable({
-                startY: y + 4,
-                head,
-                body,
-                theme: "grid",
-                margin: {
-                    left: margin,
-                    right: margin
-                },
-                styles: {
-                    font: "helvetica",
-                    fontSize: 8,
-                    cellPadding: 3,
-                    textColor: [64, 86, 109],
-                    lineColor: [230, 236, 243],
-                    lineWidth: 0.15
-                },
-                headStyles: {
-                    fillColor: [242, 246, 251],
-                    textColor: [75, 97, 120],
-                    fontStyle: "bold"
-                },
-                alternateRowStyles: {
-                    fillColor: [250, 252, 254]
-                }
-            });
-
-            y = doc.lastAutoTable.finalY + 10;
+            throw new Error(message);
         }
 
-        const pageCount = doc.getNumberOfPages();
+        const blob = await response.blob();
 
-        for (let page = 1; page <= pageCount; page++) {
-            doc.setPage(page);
+        const downloadURL = URL.createObjectURL(blob);
 
-            doc.setFont("helvetica", "normal");
-            doc.setFontSize(8);
-            doc.setTextColor(140, 151, 164);
+        const link = document.createElement("a");
 
-            doc.text(
-                "SmartStock Inventory Management System",
-                margin,
-                pageHeight - 8
-            );
+        link.href = downloadURL;
 
-            doc.text(
-                `Page ${page} of ${pageCount}`,
-                pageWidth - margin,
-                pageHeight - 8,
-                { align: "right" }
-            );
-        }
+        link.download =
+            `SmartStock-${reportState.current}-${formatInputDate(new Date())}.pdf`;
 
-        const fileDate =
-            new Date().toISOString().slice(0, 10);
+        document.body.appendChild(link);
 
-        const fileName =
-            `SmartStock-${reportState.current}-${fileDate}.pdf`;
+        link.click();
 
-        doc.save(fileName);
+        link.remove();
 
-        setStatus("PDF exported successfully.");
+        URL.revokeObjectURL(downloadURL);
+
+        showStatus("PDF exported successfully.", "success");
 
     } catch (error) {
         console.error("PDF export failed:", error);
-
-        setStatus(
-            `PDF export failed: ${error.message}`,
-            true
-        );
+        showStatus(error.message, "error");
 
     } finally {
-        exportButton.disabled = false;
-        exportButton.innerHTML = "<span>↓</span> Export PDF";
+        elements.pdfButton.disabled = false;
+        elements.pdfButton.textContent = "↓ Export PDF";
     }
 }
 
-function addPDFMetrics(doc, margin, startY) {
-    const metricCards = Array.from(
-        document.querySelectorAll(
-            "#report-view .report-metric-card"
-        )
+/* =====================================================
+   REPORT PERIOD
+===================================================== */
+
+function updateReportPeriod(type, data) {
+    if (type === "inventory") {
+        elements.reportPeriod.textContent = "Current Stock";
+        return;
+    }
+
+    const start = data.startDate || elements.startDate.value;
+    const end = data.endDate || elements.endDate.value;
+
+    elements.reportPeriod.textContent =
+        `${formatDate(start)} - ${formatDate(end)}`;
+}
+
+/* =====================================================
+   FORMATTING
+===================================================== */
+
+function safeNumber(value) {
+    const number = Number(value ?? 0);
+
+    return Number.isFinite(number) ? number : 0;
+}
+
+function formatCurrency(value) {
+    return new Intl.NumberFormat("en-MY", {
+        style: "currency",
+        currency: "MYR",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(safeNumber(value));
+}
+
+function formatNumber(value) {
+    return new Intl.NumberFormat("en-MY")
+        .format(safeNumber(value));
+}
+
+function formatDate(value) {
+    if (!value) return "-";
+
+    const parts = String(value).split("-");
+
+    if (parts.length === 3) {
+        const date = new Date(
+            Number(parts[0]),
+            Number(parts[1]) - 1,
+            Number(parts[2])
+        );
+
+        return date.toLocaleDateString("en-MY", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric"
+        });
+    }
+
+    return "-";
+}
+
+function formatDateTime(value) {
+    if (!value) return "-";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "-";
+
+    return date.toLocaleString("en-MY", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+    });
+}
+
+function formatMonth(value) {
+    if (!value) return "-";
+
+    const parts = String(value).split("-");
+
+    if (parts.length !== 2) return value;
+
+    const date = new Date(
+        Number(parts[0]),
+        Number(parts[1]) - 1,
+        1
     );
 
-    if (!metricCards.length) return;
+    return date.toLocaleDateString("en-MY", {
+        month: "long",
+        year: "numeric"
+    });
+}
 
-    const labels = metricCards.map(card =>
-        card.querySelector(".report-metric-label")
-            ?.innerText.trim() || ""
-    );
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => {
+        const entities = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        };
 
-    const values = metricCards.map(card =>
-        card.querySelector(".report-metric-value")
-            ?.innerText.trim() || ""
-    );
-
-    const descriptions = metricCards.map(card =>
-        card.querySelector(".report-metric-description")
-            ?.innerText.trim() || ""
-    );
-
-    const body = labels.map((label, index) => [
-        label,
-        values[index],
-        descriptions[index]
-    ]);
-
-    doc.autoTable({
-        startY,
-        head: [["Metric", "Value", "Description"]],
-        body,
-        theme: "grid",
-        margin: {
-            left: margin,
-            right: margin
-        },
-        styles: {
-            font: "helvetica",
-            fontSize: 8,
-            cellPadding: 3,
-            textColor: [64, 86, 109],
-            lineColor: [230, 236, 243],
-            lineWidth: 0.15
-        },
-        headStyles: {
-            fillColor: [242, 246, 251],
-            textColor: [75, 97, 120],
-            fontStyle: "bold"
-        }
+        return entities[character];
     });
 }
 
 /* =====================================================
-   GENERATED TIME
+   UI HELPERS
 ===================================================== */
 
-function updateGeneratedTime() {
-    const element =
-        document.getElementById("report-generated-time");
+function setLoading(loading) {
+    elements.generateButton.disabled = loading;
+    elements.refreshButton.disabled = loading;
 
-    if (!element) return;
+    elements.generateButton.textContent = loading
+        ? "Generating..."
+        : "Generate Report";
+}
 
-    element.textContent =
-        `Last generated: ${new Date().toLocaleString("en-MY")}`;
+function showStatus(message, type = "success") {
+    elements.reportStatus.textContent = message;
+
+    elements.reportStatus.className =
+        `report-status is-visible is-${type}`;
+}
+
+function hideStatus() {
+    elements.reportStatus.textContent = "";
+    elements.reportStatus.className = "report-status";
 }
