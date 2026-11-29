@@ -9,6 +9,76 @@ document.addEventListener("DOMContentLoaded", async () => {
     const STORAGE_KEY = "smartstock-sidebar-collapsed";
     const MOBILE_BREAKPOINT = 760;
 
+    function getLoggedInUser() {
+        const userData = localStorage.getItem("user")
+            || sessionStorage.getItem("user");
+
+        if (!userData) return null;
+
+        try {
+            return JSON.parse(userData);
+        } catch {
+            return null;
+        }
+    }
+
+    function getUserRole() {
+        const user = getLoggedInUser();
+
+        if (!user || !user.role) return null;
+
+        return String(user.role)
+            .replace(/^ROLE_/, "")
+            .toUpperCase();
+    }
+
+    function clearAuthentication() {
+        localStorage.removeItem("accessToken");
+        localStorage.removeItem("user");
+
+        sessionStorage.removeItem("accessToken");
+        sessionStorage.removeItem("user");
+    }
+
+    const role = getUserRole();
+
+    if (!role) {
+        clearAuthentication();
+        window.location.replace("/login.html");
+        return;
+    }
+
+    const permissions = {
+        "dashboard.html": ["ADMIN"],
+        "products.html": [
+            "ADMIN",
+            "WAREHOUSE_STAFF",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+        "categories.html": [
+            "ADMIN",
+            "WAREHOUSE_STAFF",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+        "business-partners.html": ["ADMIN"],
+        "sales-orders.html": [
+            "ADMIN",
+            "SALES_STAFF"
+        ],
+        "sales-returns.html": [
+            "ADMIN",
+            "SALES_STAFF"
+        ],
+        "invoices.html": ["ADMIN"],
+        "stock.html": [
+            "ADMIN",
+            "WAREHOUSE_STAFF"
+        ],
+        "reports.html": ["ADMIN"]
+    };
+
     try {
         const response = await fetch("/components/sidebar/sidebar.html");
 
@@ -25,10 +95,49 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (!sidebar || !collapseButton) return;
 
+        const brandLink = sidebar.querySelector(".sidebar-brand");
+        const logoutLink = sidebar.querySelector(".sidebar-logout");
+
+        if (brandLink && role !== "ADMIN") {
+            brandLink.href = "/products.html";
+        }
+
+        sidebar.querySelectorAll(".side-nav__item").forEach(link => {
+            const href = link.getAttribute("href");
+
+            if (!href || href.startsWith("#")) {
+                link.hidden = true;
+                return;
+            }
+
+            const page = href.split("/").pop();
+            const allowedRoles = permissions[page];
+
+            if (!allowedRoles || !allowedRoles.includes(role)) {
+                link.hidden = true;
+                return;
+            }
+
+            link.hidden = false;
+        });
+
+        if (logoutLink) {
+            logoutLink.addEventListener("click", event => {
+                event.preventDefault();
+
+                clearAuthentication();
+
+                window.location.replace("/login.html");
+            });
+        }
+
         const isMobile = () => window.innerWidth <= MOBILE_BREAKPOINT;
 
         function setCollapsed(collapsed, save = true) {
-            document.body.classList.toggle("sidebar-collapsed", collapsed);
+            document.body.classList.toggle(
+                "sidebar-collapsed",
+                collapsed
+            );
 
             collapseButton.setAttribute(
                 "aria-expanded",
@@ -46,11 +155,16 @@ document.addEventListener("DOMContentLoaded", async () => {
             );
 
             if (save) {
-                localStorage.setItem(STORAGE_KEY, String(collapsed));
+                localStorage.setItem(
+                    STORAGE_KEY,
+                    String(collapsed)
+                );
             }
         }
 
-        const savedState = localStorage.getItem(STORAGE_KEY) === "true";
+        const savedState =
+            localStorage.getItem(STORAGE_KEY) === "true";
+
         setCollapsed(savedState, false);
 
         collapseButton.addEventListener("click", () => {
@@ -63,11 +177,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
         const currentPage =
-            window.location.pathname.split("/").pop() || "dashboard.html";
+            window.location.pathname.split("/").pop()
+            || "dashboard.html";
 
         sidebar.querySelectorAll(".side-nav__item").forEach(link => {
             link.classList.remove("is-active");
             link.removeAttribute("aria-current");
+
+            if (link.hidden) return;
 
             const href = link.getAttribute("href");
 
@@ -98,7 +215,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         document.addEventListener("click", event => {
-            if (!isMobile() || !sidebar.classList.contains("is-open")) return;
+            if (!isMobile() || !sidebar.classList.contains("is-open")) {
+                return;
+            }
 
             if (
                 sidebar.contains(event.target) ||
@@ -111,7 +230,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             if (menuButton) {
                 menuButton.setAttribute("aria-expanded", "false");
-                menuButton.setAttribute("aria-label", "Open navigation");
+                menuButton.setAttribute(
+                    "aria-label",
+                    "Open navigation"
+                );
             }
         });
 
@@ -121,7 +243,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 if (menuButton) {
                     menuButton.setAttribute("aria-expanded", "false");
-                    menuButton.setAttribute("aria-label", "Open navigation");
+                    menuButton.setAttribute(
+                        "aria-label",
+                        "Open navigation"
+                    );
                 }
             }
         });

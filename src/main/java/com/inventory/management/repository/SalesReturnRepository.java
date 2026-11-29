@@ -215,5 +215,5 @@ public interface SalesReturnRepository
                 FROM sales_returns
             )
         """, nativeQuery = true)
-    Object[] getSalesReturnSummary();
+    List<Object[]> getSalesReturnSummary();
 }

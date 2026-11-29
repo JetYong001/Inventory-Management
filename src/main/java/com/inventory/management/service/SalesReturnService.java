@@ -156,8 +156,12 @@ public class SalesReturnService {
                 .map(this::mapSalesReturnRow)
                 .toList();
 
-        Object[] summaryRow =
+        List<Object[]> summaryRows =
                 salesReturnRepository.getSalesReturnSummary();
+
+        Object[] summaryRow = summaryRows.isEmpty()
+                ? null
+                : summaryRows.get(0);
 
         Map<String, Object> summary = new HashMap<>();
 
