@@ -1,0 +1,348 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="SmartStock user management">
+    <title>User Management | SmartStock</title>
+
+    <script src="/js/auth.js"></script>
+
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/sidebar.css">
+    <link rel="stylesheet" href="/css/users.css">
+</head>
+<body>
+
+<div class="app-shell">
+
+    <div id="sidebar-container"></div>
+
+    <main class="users-main">
+
+        <header class="users-header">
+
+            <div class="header-left">
+
+                <button class="menu-button"
+                        id="menu-button"
+                        type="button"
+                        aria-label="Open navigation"
+                        aria-controls="sidebar"
+                        aria-expanded="false">
+                    ☰
+                </button>
+
+                <div class="page-heading">
+                    <div class="breadcrumb">
+                        <span>Workspace</span>
+                        <span class="breadcrumb-divider">/</span>
+                        <strong>User Management</strong>
+                    </div>
+
+                    <h1>User Management</h1>
+                    <p>Create, manage and control access for your system users.</p>
+                </div>
+
+            </div>
+
+            <div class="company-profile">
+                <div class="company-info">
+                    <strong id="current-user-name">Administrator</strong>
+                    <span id="current-user-role">ADMIN</span>
+                </div>
+
+                <span class="avatar" id="current-user-avatar">A</span>
+            </div>
+
+        </header>
+
+
+        <section class="user-summary">
+
+            <article class="summary-card">
+                <div class="summary-top">
+                    <span class="summary-label">Total Users</span>
+                    <span class="summary-icon summary-icon-blue">♙</span>
+                </div>
+
+                <strong id="total-users">—</strong>
+                <small>Registered system users</small>
+            </article>
+
+            <article class="summary-card">
+                <div class="summary-top">
+                    <span class="summary-label">Active Users</span>
+                    <span class="summary-icon summary-icon-green">✓</span>
+                </div>
+
+                <strong id="active-users">—</strong>
+                <small>Users with active access</small>
+            </article>
+
+            <article class="summary-card">
+                <div class="summary-top">
+                    <span class="summary-label">Inactive Users</span>
+                    <span class="summary-icon summary-icon-orange">!</span>
+                </div>
+
+                <strong id="inactive-users">—</strong>
+                <small>Users with disabled access</small>
+            </article>
+
+        </section>
+
+
+        <div id="page-message"
+             class="page-message"
+             role="alert"
+             aria-live="polite">
+        </div>
+
+
+        <section class="users-panel">
+
+            <div class="panel-heading">
+
+                <div>
+                    <span class="section-eyebrow">ACCESS CONTROL</span>
+                    <h2>System Users</h2>
+                    <p>View and manage user accounts and permissions.</p>
+                </div>
+
+                <button class="primary-button"
+                        id="add-user-button"
+                        type="button">
+                    <span>+</span>
+                    Add User
+                </button>
+
+            </div>
+
+
+            <div class="user-toolbar">
+
+                <div class="user-search">
+                    <label for="search-users">Search Users</label>
+
+                    <div class="search-input-wrapper">
+                        <span class="search-icon">⌕</span>
+
+                        <input type="search"
+                               id="search-users"
+                               placeholder="Search by name or email...">
+                    </div>
+                </div>
+
+                <div class="user-filter">
+                    <label for="status-filter">Account Status</label>
+
+                    <select id="status-filter">
+                        <option value="">All Status</option>
+                        <option value="true">Active</option>
+                        <option value="false">Inactive</option>
+                    </select>
+                </div>
+
+            </div>
+
+
+            <div class="table-container">
+
+                <table class="users-table">
+
+                    <thead>
+                    <tr>
+                        <th>USER</th>
+                        <th>EMAIL</th>
+                        <th>ROLE</th>
+                        <th>STATUS</th>
+                        <th>DATE CREATED</th>
+                        <th>ACTIONS</th>
+                    </tr>
+                    </thead>
+
+                    <tbody id="users-table-body">
+                    <tr>
+                        <td colspan="6" class="table-loading">
+                            <span class="loading-spinner"></span>
+                            Loading users...
+                        </td>
+                    </tr>
+                    </tbody>
+
+                </table>
+
+            </div>
+
+
+            <footer class="pagination-footer">
+
+                <p id="pagination-info">Loading users...</p>
+
+                <div class="pagination-buttons">
+
+                    <button type="button"
+                            id="previous-page"
+                            disabled>
+                        <span>←</span>
+                        Previous
+                    </button>
+
+                    <span id="current-page">1</span>
+
+                    <button type="button"
+                            id="next-page"
+                            disabled>
+                        Next
+                        <span>→</span>
+                    </button>
+
+                </div>
+
+            </footer>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- USER MODAL -->
+
+<div class="user-modal" id="user-modal" hidden>
+
+    <div class="modal-backdrop" data-close-modal></div>
+
+    <section class="modal-dialog"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="modal-title">
+
+        <header class="modal-header">
+
+            <div>
+                <span class="section-eyebrow">USER MANAGEMENT</span>
+                <h2 id="modal-title">Create User</h2>
+                <p id="modal-description">
+                    Create a new account for your system.
+                </p>
+            </div>
+
+            <button type="button"
+                    class="modal-close"
+                    id="close-modal"
+                    aria-label="Close modal">
+                ×
+            </button>
+
+        </header>
+
+
+        <form id="user-form">
+
+            <div id="form-message"
+                 class="form-message"
+                 role="alert">
+            </div>
+
+
+            <div class="user-form-grid">
+
+                <div class="field-group field-full">
+                    <label for="full-name">Full Name *</label>
+
+                    <input type="text"
+                           id="full-name"
+                           maxlength="150"
+                           placeholder="Enter full name"
+                           required>
+                </div>
+
+
+                <div class="field-group field-full">
+                    <label for="email">Email Address *</label>
+
+                    <input type="email"
+                           id="email"
+                           maxlength="150"
+                           placeholder="Enter email address"
+                           required>
+                </div>
+
+
+                <div class="field-group">
+                    <label for="user-role">User Role *</label>
+
+                    <select id="user-role" required>
+                        <option value="">Select role</option>
+                        <option value="ADMIN">Administrator</option>
+                        <option value="WAREHOUSE_STAFF">Warehouse Staff</option>
+                        <option value="SALES_STAFF">Sales Staff</option>
+                        <option value="PURCHASE_STAFF">Purchase Staff</option>
+                    </select>
+                </div>
+
+
+                <div class="field-group field-full password-field">
+                    <label for="password">Password *</label>
+
+                    <input type="password"
+                           id="password"
+                           minlength="8"
+                           maxlength="72"
+                           autocomplete="new-password"
+                           placeholder="Minimum 8 characters">
+                </div>
+
+
+                <div class="field-group field-full password-field">
+                    <label for="confirm-password">Confirm Password *</label>
+
+                    <input type="password"
+                           id="confirm-password"
+                           minlength="8"
+                           maxlength="72"
+                           autocomplete="new-password"
+                           placeholder="Re-enter password">
+                </div>
+
+            </div>
+
+
+            <p class="password-help" id="password-help">
+                The new user will be required to change their password after the first login.
+            </p>
+
+
+            <footer class="modal-footer">
+
+                <button type="button"
+                        class="secondary-button"
+                        id="cancel-modal">
+                    Cancel
+                </button>
+
+                <button type="submit"
+                        class="primary-button"
+                        id="save-user-button">
+                    Create User
+                </button>
+
+            </footer>
+
+        </form>
+
+    </section>
+
+</div>
+
+
+<script src="/js/api.js"></script>
+<script src="/js/sidebar.js"></script>
+<script src="/js/users.js"></script>
+
+</body>
+</html>
