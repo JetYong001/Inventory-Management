@@ -1,6 +1,9 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.SalesCreditNote;
+
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -11,7 +14,33 @@ public interface SalesCreditNoteRepository
 
     boolean existsBySalesReturnId(Long salesReturnId);
 
-    Optional<SalesCreditNote> findByCreditNoteNumber(String creditNoteNumber);
+    @Override
+    @EntityGraph(attributePaths = {
+            "salesReturn",
+            "salesInvoice"
+    })
+    List<SalesCreditNote> findAll();
 
-    List<SalesCreditNote> findBySalesInvoiceId(Long salesInvoiceId);
+    @Override
+    @EntityGraph(attributePaths = {
+            "salesReturn",
+            "salesInvoice"
+    })
+    Optional<SalesCreditNote> findById(Long id);
+
+    @EntityGraph(attributePaths = {
+            "salesReturn",
+            "salesInvoice"
+    })
+    Optional<SalesCreditNote> findByCreditNoteNumber(
+            String creditNoteNumber
+    );
+
+    @EntityGraph(attributePaths = {
+            "salesReturn",
+            "salesInvoice"
+    })
+    List<SalesCreditNote> findBySalesInvoiceId(
+            Long salesInvoiceId
+    );
 }

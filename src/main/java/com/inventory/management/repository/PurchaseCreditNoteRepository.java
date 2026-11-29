@@ -1,6 +1,10 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.PurchaseCreditNote;
+
+import org.jspecify.annotations.NonNull;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -11,7 +15,33 @@ public interface PurchaseCreditNoteRepository
 
     boolean existsByPurchaseReturnId(Long purchaseReturnId);
 
-    Optional<PurchaseCreditNote> findByCreditNoteNumber(String creditNoteNumber);
+    @Override
+    @EntityGraph(attributePaths = {
+            "purchaseReturn",
+            "purchaseInvoice"
+    })
+    List<PurchaseCreditNote> findAll();
 
-    List<PurchaseCreditNote> findByPurchaseInvoiceId(Long purchaseInvoiceId);
+    @Override
+    @EntityGraph(attributePaths = {
+            "purchaseReturn",
+            "purchaseInvoice"
+    })
+    Optional<PurchaseCreditNote> findById(@NonNull Long id);
+
+    @EntityGraph(attributePaths = {
+            "purchaseReturn",
+            "purchaseInvoice"
+    })
+    Optional<PurchaseCreditNote> findByCreditNoteNumber(
+            String creditNoteNumber
+    );
+
+    @EntityGraph(attributePaths = {
+            "purchaseReturn",
+            "purchaseInvoice"
+    })
+    List<PurchaseCreditNote> findByPurchaseInvoiceId(
+            Long purchaseInvoiceId
+    );
 }

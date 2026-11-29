@@ -15,37 +15,52 @@
 
     <main class="credits-main">
         <header class="credits-header">
-            <div class="header-left">
-                <div>
-                    <div class="breadcrumb">
-                        <span>Workspace</span><span>/</span><strong>Credits</strong>
-                    </div>
-                    <h1>Customer & Supplier Credits</h1>
-                    <p>Manage credit balances, applications and reversals.</p>
+            <div>
+                <div class="breadcrumb">
+                    <span>Workspace</span>
+                    <span>/</span>
+                    <strong>Credits</strong>
                 </div>
+                <h1>Customer & Supplier Credits</h1>
+                <p>Monitor credit balances, applications and refunds.</p>
             </div>
         </header>
 
         <section class="summary-grid">
+            <article class="summary-card customer-card">
+                <span>Customer Available Credit</span>
+                <strong id="summary-customer-available">RM 0.00</strong>
+                <small>Total available customer credit</small>
+            </article>
+
+            <article class="summary-card supplier-card">
+                <span>Supplier Available Credit</span>
+                <strong id="summary-supplier-available">RM 0.00</strong>
+                <small>Total available supplier credit</small>
+            </article>
+
             <article class="summary-card">
                 <span>Total Credit Issued</span>
                 <strong id="summary-issued">RM 0.00</strong>
-                <small>From issued credit notes</small>
+                <small>Customer and supplier credit issued</small>
             </article>
+
             <article class="summary-card">
                 <span>Total Credit Applied</span>
                 <strong id="summary-applied">RM 0.00</strong>
-                <small>Applied to invoices</small>
+                <small>Credit applied to invoices</small>
             </article>
+
             <article class="summary-card">
                 <span>Total Refunded</span>
                 <strong id="summary-refunded">RM 0.00</strong>
-                <small>Refunded credit amount</small>
+                <small>Total refunded credit</small>
             </article>
-            <article class="summary-card">
-                <span>Available Credit</span>
-                <strong id="summary-available">RM 0.00</strong>
-                <small>Remaining credit balance</small>
+
+            <article class="summary-card total-card">
+                <span>Total Available Credit</span>
+                <strong id="summary-total-available">RM 0.00</strong>
+                <small>Customer and supplier combined</small>
             </article>
         </section>
 
@@ -56,18 +71,24 @@
                 <div>
                     <span class="section-eyebrow">CREDIT MANAGEMENT</span>
                     <h2>Credit Accounts</h2>
-                    <p>Select a customer or supplier to view their credit balance and transactions.</p>
+                    <p>View the available credit balance and transaction history for each account.</p>
                 </div>
+
                 <button class="secondary-button" id="refresh-button" type="button">
                     ↻ Refresh
                 </button>
             </div>
 
             <div class="credit-tabs">
-                <button class="credit-tab active" data-type="CUSTOMER" type="button">
+                <button class="credit-tab active"
+                        data-type="CUSTOMER"
+                        type="button">
                     Customer Credits
                 </button>
-                <button class="credit-tab" data-type="SUPPLIER" type="button">
+
+                <button class="credit-tab"
+                        data-type="SUPPLIER"
+                        type="button">
                     Supplier Credits
                 </button>
             </div>
@@ -82,8 +103,11 @@
                     </div>
 
                     <div class="account-search">
-                        <input id="account-search" type="search"
-                               placeholder="Search code or name...">
+                        <input
+                                id="account-search"
+                                type="search"
+                                placeholder="Search code or name..."
+                        >
                     </div>
 
                     <div class="account-table-wrap">
@@ -91,12 +115,17 @@
                             <thead>
                             <tr>
                                 <th>CODE / NAME</th>
-                                <th>STATUS</th>
+                                <th>AVAILABLE CREDIT</th>
                                 <th></th>
                             </tr>
                             </thead>
+
                             <tbody id="account-table-body">
-                            <tr><td colspan="3" class="table-empty">Loading accounts...</td></tr>
+                            <tr>
+                                <td colspan="3" class="table-empty">
+                                    Loading accounts...
+                                </td>
+                            </tr>
                             </tbody>
                         </table>
                     </div>
@@ -106,7 +135,7 @@
                     <div class="empty-selection">
                         <div class="empty-icon">↗</div>
                         <h3>Select an Account</h3>
-                        <p>Select a customer or supplier from the list to view credit information.</p>
+                        <p>Select a customer or supplier to view credit information.</p>
                     </div>
                 </section>
             </div>
@@ -116,41 +145,65 @@
 
 <div class="credits-modal" id="apply-modal" hidden>
     <div class="modal-backdrop" data-close="true"></div>
+
     <section class="modal-dialog">
         <div class="modal-header">
             <div>
                 <h2 id="apply-title">Apply Credit</h2>
                 <p id="apply-subtitle">Apply available credit to an invoice.</p>
             </div>
+
             <button class="modal-close" type="button" data-close="true">×</button>
         </div>
 
         <form id="apply-form">
             <div class="form-field">
                 <label for="invoice-select">Invoice *</label>
+
                 <select id="invoice-select" required>
                     <option value="">Select an outstanding invoice</option>
                 </select>
-                <small id="invoice-balance-hint">Select an invoice to view its outstanding balance.</small>
+
+                <small id="invoice-balance-hint">
+                    Select an invoice to view its outstanding balance.
+                </small>
             </div>
 
             <div class="form-field">
                 <label for="apply-amount">Apply Amount (RM) *</label>
-                <input id="apply-amount" type="number" min="0.01"
-                       step="0.01" placeholder="0.00" required>
-                <small id="available-credit-hint">Available credit: RM 0.00</small>
+
+                <input
+                        id="apply-amount"
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="0.00"
+                        required
+                >
+
+                <small id="available-credit-hint">
+                    Available credit: RM 0.00
+                </small>
             </div>
 
             <div class="form-field">
                 <label for="apply-remarks">Remarks</label>
-                <textarea id="apply-remarks" rows="3" maxlength="500"
-                          placeholder="Optional remarks"></textarea>
+
+                <textarea
+                        id="apply-remarks"
+                        rows="3"
+                        maxlength="500"
+                        placeholder="Optional remarks"
+                ></textarea>
             </div>
 
             <div class="form-error" id="apply-error"></div>
 
             <div class="modal-actions">
-                <button class="secondary-button" type="button" data-close="true">Cancel</button>
+                <button class="secondary-button" type="button" data-close="true">
+                    Cancel
+                </button>
+
                 <button class="primary-button" id="apply-submit" type="submit">
                     Apply Credit
                 </button>
@@ -161,12 +214,14 @@
 
 <div class="credits-modal" id="reverse-modal" hidden>
     <div class="modal-backdrop" data-close="true"></div>
+
     <section class="modal-dialog compact-dialog">
         <div class="modal-header">
             <div>
                 <h2>Reverse Credit Application</h2>
                 <p>This will reverse the selected credit application.</p>
             </div>
+
             <button class="modal-close" type="button" data-close="true">×</button>
         </div>
 
@@ -174,19 +229,29 @@
             <input id="reverse-transaction-id" type="hidden">
 
             <div class="reverse-warning">
-                This action creates a reversal transaction and updates the related invoice balance. It does not delete the original transaction.
+                This action creates a reversal transaction and updates the related
+                invoice balance. It does not delete the original transaction.
             </div>
 
             <div class="form-field">
                 <label for="reverse-remarks">Reason *</label>
-                <textarea id="reverse-remarks" rows="3" maxlength="500"
-                          placeholder="Enter the reason for reversal" required></textarea>
+
+                <textarea
+                        id="reverse-remarks"
+                        rows="3"
+                        maxlength="500"
+                        placeholder="Enter the reason for reversal"
+                        required
+                ></textarea>
             </div>
 
             <div class="form-error" id="reverse-error"></div>
 
             <div class="modal-actions">
-                <button class="secondary-button" type="button" data-close="true">Cancel</button>
+                <button class="secondary-button" type="button" data-close="true">
+                    Cancel
+                </button>
+
                 <button class="danger-button" id="reverse-submit" type="submit">
                     Confirm Reversal
                 </button>

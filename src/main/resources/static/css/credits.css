@@ -14,12 +14,6 @@
     margin-bottom: 26px;
 }
 
-.header-left {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-}
-
 .credits-header h1 {
     margin: 0 0 7px;
     color: #173653;
@@ -47,14 +41,14 @@
 
 .summary-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 22px;
 }
 
 .summary-card {
     min-width: 0;
-    padding: 19px;
+    padding: 20px;
     border: 1px solid #e6ebf1;
     border-radius: 10px;
     background: #fff;
@@ -81,6 +75,18 @@
 .summary-card small {
     color: #9aa6b2;
     font-size: 10px;
+}
+
+.customer-card {
+    border-top: 3px solid #246fd9;
+}
+
+.supplier-card {
+    border-top: 3px solid #16a078;
+}
+
+.total-card {
+    border-top: 3px solid #7454c8;
 }
 
 .page-message {
@@ -295,7 +301,7 @@
 }
 
 .account-table {
-    min-width: 370px;
+    min-width: 410px;
 }
 
 .account-table thead,
@@ -354,8 +360,8 @@
 }
 
 .account-balance {
-    color: #29465f;
-    font-size: 9px;
+    color: #1e5fae;
+    font-size: 10px;
     font-weight: 750;
     white-space: nowrap;
 }
@@ -469,9 +475,16 @@
 }
 
 .balance-highlight span {
+    display: block;
+    margin-bottom: 6px;
     color: #5c7490;
     font-size: 11px;
     font-weight: 650;
+}
+
+.balance-highlight small {
+    color: #8295a9;
+    font-size: 9px;
 }
 
 .balance-highlight strong {
@@ -772,9 +785,8 @@
         font-size: 22px;
     }
 
-    .panel-heading {
-        align-items: flex-start;
-        flex-direction: column;
+    .summary-grid {
+        grid-template-columns: 1fr;
     }
 
     .summary-card {
@@ -783,6 +795,11 @@
 
     .summary-card strong {
         font-size: 18px;
+    }
+
+    .panel-heading {
+        align-items: flex-start;
+        flex-direction: column;
     }
 
     .details-heading {
