@@ -1,4 +1,3 @@
-
 package com.inventory.management.entity;
 
 import jakarta.persistence.*;
@@ -11,23 +10,26 @@ public class GeneratedReport {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "report_id")
     private Long id;
 
-    @Column(nullable = false, length = 150)
+    @Column(name = "report_name", nullable = false, length = 150)
     private String reportName;
 
-    @Column(nullable = false, length = 50)
+    @Column(name = "report_type", nullable = false, length = 50)
     private String reportType;
 
+    @Column(name = "start_date")
     private LocalDate startDate;
 
+    @Column(name = "end_date")
     private LocalDate endDate;
 
     @Lob
-    @Column(nullable = false, columnDefinition = "LONGTEXT")
+    @Column(name = "report_data", nullable = false, columnDefinition = "LONGTEXT")
     private String reportData;
 
-    @Column(nullable = false, updatable = false)
+    @Column(name = "generated_at", nullable = false, updatable = false)
     private LocalDateTime generatedAt;
 
     public GeneratedReport() {
