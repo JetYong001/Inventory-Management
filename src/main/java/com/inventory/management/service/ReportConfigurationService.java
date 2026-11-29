@@ -22,8 +22,6 @@ public class ReportConfigurationService {
         this.repository = repository;
     }
 
-    // CREATE CONFIGURATION
-
     public ReportConfigurationResponse createConfiguration(
             ReportConfigurationRequest request) {
 
@@ -33,13 +31,8 @@ public class ReportConfigurationService {
 
         updateConfigurationFields(configuration, request);
 
-        ReportConfiguration saved =
-                repository.save(configuration);
-
-        return convertToResponse(saved);
+        return convertToResponse(repository.save(configuration));
     }
-
-    // GET ALL CONFIGURATIONS
 
     @Transactional(readOnly = true)
     public List<ReportConfigurationResponse> getAllConfigurations() {
@@ -49,8 +42,6 @@ public class ReportConfigurationService {
                 .map(this::convertToResponse)
                 .toList();
     }
-
-    // GET CONFIGURATION BY ID
 
     @Transactional(readOnly = true)
     public ReportConfigurationResponse getConfigurationById(
@@ -65,8 +56,6 @@ public class ReportConfigurationService {
 
         return convertToResponse(configuration);
     }
-
-    // UPDATE CONFIGURATION
 
     public ReportConfigurationResponse updateConfiguration(
             String configurationId,
@@ -83,13 +72,8 @@ public class ReportConfigurationService {
 
         updateConfigurationFields(configuration, request);
 
-        ReportConfiguration updated =
-                repository.save(configuration);
-
-        return convertToResponse(updated);
+        return convertToResponse(repository.save(configuration));
     }
-
-    // DELETE CONFIGURATION
 
     public void deleteConfiguration(String configurationId) {
 
@@ -103,10 +87,36 @@ public class ReportConfigurationService {
         repository.delete(configuration);
     }
 
-    // VALIDATE REQUEST
+    /*
+     * AUTO SAVE
+     *
+     * Keep one automatic configuration for each report type.
+     * Existing manually created configurations are not overwritten.
+     */
+
+    public ReportConfigurationResponse autoSaveConfiguration(
+            ReportConfigurationRequest request) {
+
+        validateRequest(request);
+
+        ReportConfiguration configuration =
+                repository.findFirstByReportTypeAndReportName(
+                        request.getReportType(),
+                        request.getReportName()
+                ).orElseGet(ReportConfiguration::new);
+
+        updateConfigurationFields(configuration, request);
+
+        return convertToResponse(repository.save(configuration));
+    }
 
     private void validateRequest(
             ReportConfigurationRequest request) {
+
+        if (request.getDateRangeType() == null) {
+            throw new IllegalArgumentException(
+                    "Date range type is required.");
+        }
 
         if (request.getDateRangeType() == DateRangeType.CUSTOM) {
 
@@ -114,26 +124,23 @@ public class ReportConfigurationService {
                     || request.getEndDate() == null) {
 
                 throw new IllegalArgumentException(
-                        "Start date and end date are required for CUSTOM date range");
+                        "Start date and end date are required for CUSTOM date range.");
             }
 
             if (request.getStartDate().isAfter(request.getEndDate())) {
 
                 throw new IllegalArgumentException(
-                        "Start date cannot be after end date");
+                        "Start date cannot be after end date.");
             }
-
         }
 
         if (request.getTopN() != null
                 && request.getTopN() <= 0) {
 
             throw new IllegalArgumentException(
-                    "Top N must be greater than zero");
+                    "Top N must be greater than zero.");
         }
     }
-
-    // UPDATE ENTITY FIELDS
 
     private void updateConfigurationFields(
             ReportConfiguration configuration,
@@ -151,8 +158,6 @@ public class ReportConfigurationService {
         configuration.setChartType(request.getChartType());
         configuration.setTopN(request.getTopN());
     }
-
-    // CONVERT ENTITY TO RESPONSE
 
     private ReportConfigurationResponse convertToResponse(
             ReportConfiguration configuration) {

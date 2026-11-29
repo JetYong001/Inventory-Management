@@ -1,11 +1,12 @@
 
 "use strict";
 
-/* ========================================
-   CONFIGURATION
-======================================== */
+/* =====================================================
+   SMARTSTOCK REPORTS
+===================================================== */
 
 const REPORT_API = "/api/reports";
+const CONFIGURATION_API = "/api/report-configurations";
 
 const reportState = {
     current: "overview",
@@ -14,61 +15,78 @@ const reportState = {
     topN: 5,
     data: {},
     charts: {},
-    loading: false
+    loading: false,
+    saveAfterLoad: false
 };
 
 const REPORT_CONFIG = {
     overview: {
         title: "Overview",
-        subtitle: "Summary of your business performance."
+        subtitle: "Summary of your business performance.",
+        type: "DASHBOARD_STATISTICS"
     },
     sales: {
         title: "Sales Report",
-        subtitle: "Completed sales transactions within the selected period."
+        subtitle: "Completed sales transactions within the selected period.",
+        type: "SALES_REPORT"
     },
     purchases: {
         title: "Purchase Report",
-        subtitle: "Received and partially received purchases within the selected period."
+        subtitle: "Received and partially received purchases within the selected period.",
+        type: "PURCHASE_REPORT"
     },
     profit: {
         title: "Profit Report",
-        subtitle: "Revenue, cost and gross profit from completed sales."
+        subtitle: "Revenue, cost and gross profit from completed sales.",
+        type: "PROFIT_REPORT"
     },
     inventory: {
         title: "Inventory Report",
-        subtitle: "Current stock quantities and inventory value."
+        subtitle: "Current stock quantities and inventory value.",
+        type: "INVENTORY_REPORT"
     },
     "top-products": {
         title: "Top Selling Products",
-        subtitle: "Products ranked by total quantity sold."
+        subtitle: "Products ranked by total quantity sold.",
+        type: "TOP_SELLING_PRODUCTS"
     },
     "monthly-sales": {
         title: "Monthly Sales",
-        subtitle: "Monthly sales totals from completed sales transactions."
+        subtitle: "Monthly sales totals from completed sales transactions.",
+        type: "MONTHLY_SALES_CHART"
     }
 };
 
-/* ========================================
+/* =====================================================
    INITIALIZATION
-======================================== */
+===================================================== */
 
 document.addEventListener("DOMContentLoaded", initializeReports);
 
 function initializeReports() {
     const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    const firstDay = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        1
+    );
 
     reportState.startDate = toDateInputValue(firstDay);
     reportState.endDate = toDateInputValue(today);
 
-    document.getElementById("start-date").value = reportState.startDate;
-    document.getElementById("end-date").value = reportState.endDate;
+    document.getElementById("start-date").value =
+        reportState.startDate;
+
+    document.getElementById("end-date").value =
+        reportState.endDate;
 
     document.getElementById("top-n").value = "5";
 
     bindReportEvents();
     updateGeneratedTime();
-    loadCurrentReport();
+
+    // Initial loading never saves a configuration.
+    loadCurrentReport(false);
 }
 
 function bindReportEvents() {
@@ -82,15 +100,15 @@ function bindReportEvents() {
         .addEventListener("click", applyFilters);
 
     document.getElementById("refresh-report-button")
-        .addEventListener("click", loadCurrentReport);
+        .addEventListener("click", () => loadCurrentReport(false));
 
     document.getElementById("export-pdf-button")
         .addEventListener("click", exportCurrentReportPDF);
 }
 
-/* ========================================
+/* =====================================================
    DATE HELPERS
-======================================== */
+===================================================== */
 
 function toDateInputValue(date) {
     const year = date.getFullYear();
@@ -148,9 +166,9 @@ function formatMonth(value) {
     });
 }
 
-/* ========================================
+/* =====================================================
    FORMAT HELPERS
-======================================== */
+===================================================== */
 
 function formatCurrency(value) {
     const amount = Number(value ?? 0);
@@ -195,17 +213,19 @@ function safeNumber(value) {
     return Number.isFinite(number) ? number : 0;
 }
 
-/* ========================================
+/* =====================================================
    API
-======================================== */
+===================================================== */
 
-async function apiGet(endpoint) {
+async function apiRequest(endpoint, options = {}) {
     const response = await fetch(endpoint, {
-        method: "GET",
+        credentials: "same-origin",
+        ...options,
         headers: {
-            Accept: "application/json"
-        },
-        credentials: "same-origin"
+            Accept: "application/json",
+            ...(options.body ? { "Content-Type": "application/json" } : {}),
+            ...(options.headers || {})
+        }
     });
 
     const responseText = await response.text();
@@ -217,7 +237,7 @@ async function apiGet(endpoint) {
             data = JSON.parse(responseText);
         } catch {
             throw new Error(
-                `The server returned invalid JSON for ${endpoint}`
+                `The server returned invalid JSON for ${endpoint}.`
             );
         }
     }
@@ -226,11 +246,24 @@ async function apiGet(endpoint) {
         throw new Error(
             data?.message ||
             data?.error ||
-            `Request failed with HTTP ${response.status}`
+            `Request failed with HTTP ${response.status}.`
         );
     }
 
     return data;
+}
+
+async function apiGet(endpoint) {
+    return apiRequest(endpoint, {
+        method: "GET"
+    });
+}
+
+async function apiPost(endpoint, body) {
+    return apiRequest(endpoint, {
+        method: "POST",
+        body: JSON.stringify(body)
+    });
 }
 
 function buildReportURL(path, includeDates = true) {
@@ -246,12 +279,14 @@ function buildReportURL(path, includeDates = true) {
     return url.pathname + url.search;
 }
 
-/* ========================================
-   STATUS MESSAGE
-======================================== */
+/* =====================================================
+   STATUS
+===================================================== */
 
 function setStatus(message, isError = false) {
     const element = document.getElementById("report-status");
+
+    if (!element) return;
 
     element.textContent = message;
     element.classList.add("is-visible");
@@ -261,22 +296,27 @@ function setStatus(message, isError = false) {
 function clearStatus() {
     const element = document.getElementById("report-status");
 
+    if (!element) return;
+
     element.textContent = "";
     element.classList.remove("is-visible", "is-error");
 }
 
 function setLoading(message = "Loading report data...") {
     document.getElementById("report-view").innerHTML = `
-        <div class="report-loading">${escapeHTML(message)}</div>
+        <div class="report-loading">
+            ${escapeHTML(message)}
+        </div>
     `;
 }
 
-/* ========================================
+/* =====================================================
    NAVIGATION
-======================================== */
+===================================================== */
 
 function switchReport(reportName) {
     if (!REPORT_CONFIG[reportName]) return;
+    if (reportState.loading) return;
 
     reportState.current = reportName;
 
@@ -284,46 +324,68 @@ function switchReport(reportName) {
         const active = button.dataset.report === reportName;
 
         button.classList.toggle("is-active", active);
-        button.setAttribute("aria-current", active ? "page" : "false");
+        button.setAttribute(
+            "aria-current",
+            active ? "page" : "false"
+        );
     });
 
-    loadCurrentReport();
+    // Switching tabs never saves configuration.
+    loadCurrentReport(false);
 }
 
 function updateReportHeading() {
     const config = REPORT_CONFIG[reportState.current];
 
-    document.getElementById("report-title").textContent = config.title;
-    document.getElementById("report-subtitle").textContent = config.subtitle;
+    document.getElementById("report-title").textContent =
+        config.title;
 
-    const dateLabel = document.getElementById("report-date-label");
+    document.getElementById("report-subtitle").textContent =
+        config.subtitle;
 
-    dateLabel.textContent = reportState.current === "inventory"
-        ? "Current Stock"
-        : formatDateRange();
+    document.getElementById("report-date-label").textContent =
+        reportState.current === "inventory"
+            ? "Current Stock"
+            : formatDateRange();
 }
 
-/* ========================================
+/* =====================================================
    FILTERS
-======================================== */
+===================================================== */
 
 function applyFilters() {
-    const startDate = document.getElementById("start-date").value;
-    const endDate = document.getElementById("end-date").value;
-    const topN = Number(document.getElementById("top-n").value);
+    if (reportState.loading) return;
+
+    const startDate =
+        document.getElementById("start-date").value;
+
+    const endDate =
+        document.getElementById("end-date").value;
+
+    const topN =
+        Number(document.getElementById("top-n").value);
 
     if (!startDate || !endDate) {
-        setStatus("Please select both start date and end date.", true);
+        setStatus(
+            "Please select both start date and end date.",
+            true
+        );
         return;
     }
 
     if (startDate > endDate) {
-        setStatus("Start date cannot be after end date.", true);
+        setStatus(
+            "Start date cannot be after end date.",
+            true
+        );
         return;
     }
 
     if (![5, 10, 15, 20].includes(topN)) {
-        setStatus("Invalid Top Products selection.", true);
+        setStatus(
+            "Invalid Top Products selection.",
+            true
+        );
         return;
     }
 
@@ -331,14 +393,88 @@ function applyFilters() {
     reportState.endDate = endDate;
     reportState.topN = topN;
 
-    loadCurrentReport();
+    // Only Apply Filters enables configuration saving.
+    loadCurrentReport(true);
 }
 
-/* ========================================
-   LOAD CURRENT REPORT
-======================================== */
+/* =====================================================
+   REPORT CONFIGURATION
+===================================================== */
 
-async function loadCurrentReport() {
+function buildConfigurationPayload() {
+    const config = REPORT_CONFIG[reportState.current];
+
+    if (!config) {
+        throw new Error("Invalid report type.");
+    }
+
+    const isInventory =
+        reportState.current === "inventory";
+
+    const isTopProducts =
+        reportState.current === "top-products";
+
+    const isMonthlySales =
+        reportState.current === "monthly-sales";
+
+    const filterOptions = {
+        report: reportState.current,
+        startDate: isInventory ? null : reportState.startDate,
+        endDate: isInventory ? null : reportState.endDate,
+        topN: isTopProducts ? reportState.topN : null
+    };
+
+    return {
+        reportName: config.title,
+        reportType: config.type,
+
+        dateRangeType: isInventory
+            ? "ALL_TIME"
+            : "CUSTOM",
+
+        startDate: isInventory
+            ? null
+            : reportState.startDate,
+
+        endDate: isInventory
+            ? null
+            : reportState.endDate,
+
+        filterOptions: JSON.stringify(filterOptions),
+
+        groupBy: isMonthlySales
+            ? "MONTH"
+            : null,
+
+        sortBy: isTopProducts
+            ? "totalQuantity"
+            : null,
+
+        sortDirection: isTopProducts
+            ? "DESC"
+            : null,
+
+        chartType: isMonthlySales
+            ? "BAR"
+            : null,
+
+        topN: isTopProducts
+            ? reportState.topN
+            : null
+    };
+}
+
+async function saveReportConfiguration() {
+    const payload = buildConfigurationPayload();
+
+    return apiPost(CONFIGURATION_API, payload);
+}
+
+/* =====================================================
+   LOAD REPORT
+===================================================== */
+
+async function loadCurrentReport(shouldSave = false) {
     if (reportState.loading) return;
 
     reportState.loading = true;
@@ -347,7 +483,9 @@ async function loadCurrentReport() {
     updateReportHeading();
     setLoading();
 
-    const refreshButton = document.getElementById("refresh-report-button");
+    const refreshButton =
+        document.getElementById("refresh-report-button");
+
     refreshButton.disabled = true;
 
     try {
@@ -386,6 +524,24 @@ async function loadCurrentReport() {
 
         updateGeneratedTime();
 
+        // Save only after the report has loaded successfully.
+        if (shouldSave) {
+            try {
+                await saveReportConfiguration();
+
+            } catch (saveError) {
+                console.error(
+                    "Configuration saving failed:",
+                    saveError
+                );
+
+                setStatus(
+                    `Report loaded, but configuration saving failed: ${saveError.message}`,
+                    true
+                );
+            }
+        }
+
     } catch (error) {
         console.error("Report loading failed:", error);
 
@@ -406,21 +562,27 @@ async function loadCurrentReport() {
     }
 }
 
-/* ========================================
+/* =====================================================
    OVERVIEW
-======================================== */
+===================================================== */
 
 async function loadOverview() {
     const requests = await Promise.allSettled([
         apiGet(buildReportURL("dashboard")),
         apiGet(buildReportURL("monthly-sales")),
         apiGet(buildReportURL("inventory", false)),
-        apiGet(buildReportURL("top-selling-products") +
-            `&topN=5`)
+        apiGet(
+            buildReportURL("top-selling-products") +
+            "&topN=5"
+        )
     ]);
 
-    const [dashboardResult, monthlyResult, inventoryResult, topResult] =
-        requests;
+    const [
+        dashboardResult,
+        monthlyResult,
+        inventoryResult,
+        topResult
+    ] = requests;
 
     const failed = [];
 
@@ -450,10 +612,15 @@ async function loadOverview() {
 
     renderOverview();
 
-    if (failed.length > 0) {
+    if (failed.length) {
         setStatus(
             `Some overview data could not be loaded: ${failed.join(", ")}.`,
             true
+        );
+
+        // A partial overview is not considered a successful report.
+        throw new Error(
+            `Unable to load: ${failed.join(", ")}.`
         );
     }
 }
@@ -487,13 +654,9 @@ function renderOverview() {
         }
     ] : [];
 
-    let html = "";
-
-    if (metrics.length) {
-        html += renderMetricCards(metrics);
-    } else {
-        html += renderInlineError("Dashboard statistics are unavailable.");
-    }
+    let html = metrics.length
+        ? renderMetricCards(metrics)
+        : renderInlineError("Dashboard statistics are unavailable.");
 
     html += `
         <div class="report-grid-two">
@@ -504,6 +667,7 @@ function renderOverview() {
                         <p>Completed sales by month</p>
                     </div>
                 </div>
+
                 ${
         monthly
             ? `<div class="report-chart-wrap">
@@ -520,28 +684,34 @@ function renderOverview() {
                         <p>Active product stock levels</p>
                     </div>
                 </div>
+
                 ${
         inventory
             ? `<div class="report-chart-wrap report-chart-wrap--small">
                                <canvas id="overview-stock-chart"></canvas>
                            </div>
+
                            <div class="inventory-summary-list">
                                <div class="inventory-summary-row">
                                    <span>Total Products</span>
                                    <strong>${formatNumber(inventory.totalProducts)}</strong>
                                </div>
+
                                <div class="inventory-summary-row">
                                    <span>Total Quantity</span>
                                    <strong>${formatNumber(inventory.totalQuantity)}</strong>
                                </div>
+
                                <div class="inventory-summary-row">
                                    <span>Inventory Value</span>
                                    <strong>${formatCurrency(inventory.totalInventoryValue)}</strong>
                                </div>
+
                                <div class="inventory-summary-row">
                                    <span>Low Stock</span>
                                    <strong>${formatNumber(inventory.lowStockCount)}</strong>
                                </div>
+
                                <div class="inventory-summary-row">
                                    <span>Out of Stock</span>
                                    <strong>${formatNumber(inventory.outOfStockCount)}</strong>
@@ -553,14 +723,12 @@ function renderOverview() {
         </div>
     `;
 
-    if (top) {
-        html += renderTopProductsTable(
+    html += top
+        ? renderTopProductsTable(
             top.products || [],
             "Top 5 Selling Products"
-        );
-    } else {
-        html += renderInlineError("Top selling products are unavailable.");
-    }
+        )
+        : renderInlineError("Top selling products are unavailable.");
 
     document.getElementById("report-view").innerHTML = html;
 
@@ -579,12 +747,14 @@ function renderOverview() {
     }
 }
 
-/* ========================================
+/* =====================================================
    SALES REPORT
-======================================== */
+===================================================== */
 
 async function loadSalesReport() {
-    const data = await apiGet(buildReportURL("sales"));
+    const data = await apiGet(
+        buildReportURL("sales")
+    );
 
     reportState.data.sales = data;
 
@@ -592,7 +762,9 @@ async function loadSalesReport() {
 }
 
 function renderSalesReport(data) {
-    const sales = Array.isArray(data.sales) ? data.sales : [];
+    const sales = Array.isArray(data.sales)
+        ? data.sales
+        : [];
 
     const metrics = [
         {
@@ -607,8 +779,9 @@ function renderSalesReport(data) {
         }
     ];
 
-    const html = `
+    document.getElementById("report-view").innerHTML = `
         ${renderMetricCards(metrics)}
+
         ${renderTransactionTable({
         title: "Sales Transactions",
         records: sales,
@@ -618,16 +791,16 @@ function renderSalesReport(data) {
         statusKey: "status"
     })}
     `;
-
-    document.getElementById("report-view").innerHTML = html;
 }
 
-/* ========================================
+/* =====================================================
    PURCHASE REPORT
-======================================== */
+===================================================== */
 
 async function loadPurchaseReport() {
-    const data = await apiGet(buildReportURL("purchases"));
+    const data = await apiGet(
+        buildReportURL("purchases")
+    );
 
     reportState.data.purchases = data;
 
@@ -652,8 +825,9 @@ function renderPurchaseReport(data) {
         }
     ];
 
-    const html = `
+    document.getElementById("report-view").innerHTML = `
         ${renderMetricCards(metrics)}
+
         ${renderTransactionTable({
         title: "Purchase Transactions",
         records: purchases,
@@ -663,16 +837,16 @@ function renderPurchaseReport(data) {
         statusKey: "status"
     })}
     `;
-
-    document.getElementById("report-view").innerHTML = html;
 }
 
-/* ========================================
+/* =====================================================
    PROFIT REPORT
-======================================== */
+===================================================== */
 
 async function loadProfitReport() {
-    const data = await apiGet(buildReportURL("profit"));
+    const data = await apiGet(
+        buildReportURL("profit")
+    );
 
     reportState.data.profit = data;
 
@@ -698,8 +872,9 @@ function renderProfitReport(data) {
         }
     ];
 
-    const html = `
+    document.getElementById("report-view").innerHTML = `
         ${renderMetricCards(metrics)}
+
         <section class="report-card">
             <div class="report-card-heading">
                 <div>
@@ -714,17 +889,17 @@ function renderProfitReport(data) {
         </section>
     `;
 
-    document.getElementById("report-view").innerHTML = html;
-
     renderProfitChart("profit-chart", data);
 }
 
-/* ========================================
+/* =====================================================
    INVENTORY REPORT
-======================================== */
+===================================================== */
 
 async function loadInventoryReport() {
-    const data = await apiGet(buildReportURL("inventory", false));
+    const data = await apiGet(
+        buildReportURL("inventory", false)
+    );
 
     reportState.data.inventory = data;
 
@@ -759,7 +934,7 @@ function renderInventoryReport(data) {
         }
     ];
 
-    const html = `
+    document.getElementById("report-view").innerHTML = `
         ${renderMetricCards(metrics)}
 
         <div class="report-grid-two">
@@ -789,18 +964,22 @@ function renderInventoryReport(data) {
                         <span>Total Products</span>
                         <strong>${formatNumber(data.totalProducts)}</strong>
                     </div>
+
                     <div class="inventory-summary-row">
                         <span>Total Quantity</span>
                         <strong>${formatNumber(data.totalQuantity)}</strong>
                     </div>
+
                     <div class="inventory-summary-row">
                         <span>Total Inventory Value</span>
                         <strong>${formatCurrency(data.totalInventoryValue)}</strong>
                     </div>
+
                     <div class="inventory-summary-row">
                         <span>Low Stock</span>
                         <strong>${formatNumber(data.lowStockCount)}</strong>
                     </div>
+
                     <div class="inventory-summary-row">
                         <span>Out of Stock</span>
                         <strong>${formatNumber(data.outOfStockCount)}</strong>
@@ -812,17 +991,16 @@ function renderInventoryReport(data) {
         ${renderInventoryTable(products)}
     `;
 
-    document.getElementById("report-view").innerHTML = html;
-
     renderStockChart("inventory-stock-chart", data);
 }
 
-/* ========================================
+/* =====================================================
    TOP SELLING PRODUCTS
-======================================== */
+===================================================== */
 
 async function loadTopProductsReport() {
-    const url = `${buildReportURL("top-selling-products")}&topN=${reportState.topN}`;
+    const url =
+        `${buildReportURL("top-selling-products")}&topN=${reportState.topN}`;
 
     const data = await apiGet(url);
 
@@ -837,12 +1015,14 @@ function renderTopProductsReport(data) {
         : [];
 
     const totalQuantity = products.reduce(
-        (total, product) => total + safeNumber(product.totalQuantity),
+        (total, product) =>
+            total + safeNumber(product.totalQuantity),
         0
     );
 
     const totalSales = products.reduce(
-        (total, product) => total + safeNumber(product.totalSales),
+        (total, product) =>
+            total + safeNumber(product.totalSales),
         0
     );
 
@@ -864,20 +1044,24 @@ function renderTopProductsReport(data) {
         }
     ];
 
-    const html = `
+    document.getElementById("report-view").innerHTML = `
         ${renderMetricCards(metrics)}
-        ${renderTopProductsTable(products, "Top Selling Products")}
-    `;
 
-    document.getElementById("report-view").innerHTML = html;
+        ${renderTopProductsTable(
+        products,
+        "Top Selling Products"
+    )}
+    `;
 }
 
-/* ========================================
-   MONTHLY SALES REPORT
-======================================== */
+/* =====================================================
+   MONTHLY SALES
+===================================================== */
 
 async function loadMonthlySalesReport() {
-    const data = await apiGet(buildReportURL("monthly-sales"));
+    const data = await apiGet(
+        buildReportURL("monthly-sales")
+    );
 
     reportState.data.monthly = data;
 
@@ -890,7 +1074,8 @@ function renderMonthlySalesReport(data) {
         : [];
 
     const totalSales = chartData.reduce(
-        (total, item) => total + safeNumber(item.totalSales),
+        (total, item) =>
+            total + safeNumber(item.totalSales),
         0
     );
 
@@ -907,7 +1092,7 @@ function renderMonthlySalesReport(data) {
         }
     ];
 
-    const html = `
+    document.getElementById("report-view").innerHTML = `
         ${renderMetricCards(metrics)}
 
         <section class="report-card">
@@ -926,14 +1111,15 @@ function renderMonthlySalesReport(data) {
         ${renderMonthlySalesTable(chartData)}
     `;
 
-    document.getElementById("report-view").innerHTML = html;
-
-    renderMonthlyChart("monthly-sales-chart", chartData);
+    renderMonthlyChart(
+        "monthly-sales-chart",
+        chartData
+    );
 }
 
-/* ========================================
+/* =====================================================
    HTML RENDER HELPERS
-======================================== */
+===================================================== */
 
 function renderMetricCards(metrics) {
     if (!metrics.length) return "";
@@ -977,9 +1163,9 @@ function renderEmptyTableRow(columnCount) {
     `;
 }
 
-/* ========================================
+/* =====================================================
    TRANSACTION TABLE
-======================================== */
+===================================================== */
 
 function renderTransactionTable(config) {
     const records = Array.isArray(config.records)
@@ -1033,15 +1219,17 @@ function renderTransactionTable(config) {
     `;
 }
 
-/* ========================================
+/* =====================================================
    INVENTORY TABLE
-======================================== */
+===================================================== */
 
 function renderInventoryTable(products) {
     const rows = products.length
         ? products.map(product => `
             <tr>
-                <td>${escapeHTML(product.productCode ?? "—")}</td>
+                <td>
+                    ${escapeHTML(product.productCode ?? "—")}
+                </td>
 
                 <td class="primary-cell">
                     ${escapeHTML(product.productName ?? "—")}
@@ -1098,15 +1286,17 @@ function renderInventoryTable(products) {
     `;
 }
 
-/* ========================================
+/* =====================================================
    TOP PRODUCTS TABLE
-======================================== */
+===================================================== */
 
 function renderTopProductsTable(products, title) {
     const rows = products.length
         ? products.map((product, index) => `
             <tr>
-                <td class="text-center">${index + 1}</td>
+                <td class="text-center">
+                    ${index + 1}
+                </td>
 
                 <td class="primary-cell">
                     ${escapeHTML(product.productName ?? "—")}
@@ -1148,9 +1338,9 @@ function renderTopProductsTable(products, title) {
     `;
 }
 
-/* ========================================
+/* =====================================================
    MONTHLY SALES TABLE
-======================================== */
+===================================================== */
 
 function renderMonthlySalesTable(chartData) {
     const rows = chartData.length
@@ -1190,9 +1380,9 @@ function renderMonthlySalesTable(chartData) {
     `;
 }
 
-/* ========================================
+/* =====================================================
    STATUS BADGE
-======================================== */
+===================================================== */
 
 function renderStatusBadge(status) {
     const raw = String(status ?? "").toUpperCase();
@@ -1215,9 +1405,9 @@ function renderStatusBadge(status) {
     `;
 }
 
-/* ========================================
+/* =====================================================
    CHART HELPERS
-======================================== */
+===================================================== */
 
 function destroyChart(canvasId) {
     if (reportState.charts[canvasId]) {
@@ -1246,7 +1436,10 @@ function chartBaseOptions() {
             tooltip: {
                 callbacks: {
                     label(context) {
-                        return `${context.dataset.label || context.label}: ${formatCurrency(context.parsed.y ?? context.parsed)}`;
+                        const value =
+                            context.parsed?.y ?? context.parsed;
+
+                        return `${context.dataset.label || context.label}: ${formatCurrency(value)}`;
                     }
                 }
             }
@@ -1261,8 +1454,13 @@ function renderMonthlyChart(canvasId, chartData) {
 
     destroyChart(canvasId);
 
-    const labels = chartData.map(item => formatMonth(item.month));
-    const values = chartData.map(item => safeNumber(item.totalSales));
+    const labels = chartData.map(
+        item => formatMonth(item.month)
+    );
+
+    const values = chartData.map(
+        item => safeNumber(item.totalSales)
+    );
 
     reportState.charts[canvasId] = new Chart(canvas, {
         type: "bar",
@@ -1337,8 +1535,11 @@ function renderStockChart(canvasId, inventory) {
         item => item.stockStatus === "NORMAL"
     ).length;
 
-    const lowStockCount = safeNumber(inventory.lowStockCount);
-    const outOfStockCount = safeNumber(inventory.outOfStockCount);
+    const lowStockCount =
+        safeNumber(inventory.lowStockCount);
+
+    const outOfStockCount =
+        safeNumber(inventory.outOfStockCount);
 
     reportState.charts[canvasId] = new Chart(canvas, {
         type: "doughnut",
@@ -1459,25 +1660,39 @@ function renderProfitChart(canvasId, profit) {
     });
 }
 
-/* ========================================
+/* =====================================================
    PDF EXPORT
-======================================== */
+===================================================== */
 
 async function exportCurrentReportPDF() {
-    const exportButton = document.getElementById("export-pdf-button");
+    const exportButton =
+        document.getElementById("export-pdf-button");
 
     if (reportState.loading) {
-        setStatus("Please wait until the report finishes loading.", true);
+        setStatus(
+            "Please wait until the report finishes loading.",
+            true
+        );
         return;
     }
 
     if (!window.jspdf?.jsPDF) {
-        setStatus("PDF library is unavailable. Check your internet connection.", true);
+        setStatus(
+            "PDF library is unavailable. Check your internet connection.",
+            true
+        );
         return;
     }
 
-    if (!document.querySelector("#report-view .report-card, #report-view .report-table-card, #report-view .report-metric-card")) {
-        setStatus("There is no report data to export.", true);
+    if (!document.querySelector(
+        "#report-view .report-card, " +
+        "#report-view .report-table-card, " +
+        "#report-view .report-metric-card"
+    )) {
+        setStatus(
+            "There is no report data to export.",
+            true
+        );
         return;
     }
 
@@ -1493,9 +1708,16 @@ async function exportCurrentReportPDF() {
             format: "a4"
         });
 
-        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageWidth =
+            doc.internal.pageSize.getWidth();
+
+        const pageHeight =
+            doc.internal.pageSize.getHeight();
+
         const margin = 14;
-        const title = REPORT_CONFIG[reportState.current].title;
+
+        const title =
+            REPORT_CONFIG[reportState.current].title;
 
         doc.setFont("helvetica", "bold");
         doc.setFontSize(20);
@@ -1505,7 +1727,11 @@ async function exportCurrentReportPDF() {
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9);
         doc.setTextColor(105, 122, 140);
-        doc.text("INVENTORY MANAGEMENT SYSTEM", margin, 23);
+        doc.text(
+            "INVENTORY MANAGEMENT SYSTEM",
+            margin,
+            23
+        );
 
         doc.setFont("helvetica", "bold");
         doc.setFontSize(16);
@@ -1516,11 +1742,13 @@ async function exportCurrentReportPDF() {
         doc.setFontSize(9);
         doc.setTextColor(95, 110, 128);
 
-        const dateText = reportState.current === "inventory"
-            ? "Date Range: Current Stock"
-            : `Date Range: ${formatDateRange()}`;
+        const dateText =
+            reportState.current === "inventory"
+                ? "Date Range: Current Stock"
+                : `Date Range: ${formatDateRange()}`;
 
         doc.text(dateText, margin, 41);
+
         doc.text(
             `Generated: ${new Date().toLocaleString("en-MY")}`,
             pageWidth - margin,
@@ -1529,26 +1757,38 @@ async function exportCurrentReportPDF() {
         );
 
         doc.setDrawColor(220, 228, 237);
-        doc.line(margin, 46, pageWidth - margin, 46);
+        doc.line(
+            margin,
+            46,
+            pageWidth - margin,
+            46
+        );
 
         let y = 53;
 
         addPDFMetrics(doc, margin, y);
+
         y = doc.lastAutoTable
             ? doc.lastAutoTable.finalY + 9
             : y;
 
         const chartCanvases = Array.from(
-            document.querySelectorAll("#report-view .report-chart-wrap canvas")
+            document.querySelectorAll(
+                "#report-view .report-chart-wrap canvas"
+            )
         );
 
         for (const canvas of chartCanvases) {
-            if (canvas.width <= 0 || canvas.height <= 0) continue;
+            if (canvas.width <= 0 || canvas.height <= 0) {
+                continue;
+            }
 
-            const image = canvas.toDataURL("image/png", 1);
+            const image =
+                canvas.toDataURL("image/png", 1);
 
             const maxWidth = pageWidth - margin * 2;
             const maxHeight = 65;
+
             const ratio = Math.min(
                 maxWidth / canvas.width,
                 maxHeight / canvas.height
@@ -1557,7 +1797,10 @@ async function exportCurrentReportPDF() {
             const imageWidth = canvas.width * ratio;
             const imageHeight = canvas.height * ratio;
 
-            if (y + imageHeight > doc.internal.pageSize.getHeight() - 18) {
+            if (
+                y + imageHeight >
+                pageHeight - 18
+            ) {
                 doc.addPage();
                 y = 18;
             }
@@ -1575,7 +1818,9 @@ async function exportCurrentReportPDF() {
         }
 
         const tables = Array.from(
-            document.querySelectorAll("#report-view table.report-table")
+            document.querySelectorAll(
+                "#report-view table.report-table"
+            )
         );
 
         for (const table of tables) {
@@ -1584,18 +1829,33 @@ async function exportCurrentReportPDF() {
                 ?.querySelector(".report-table-heading h3")
                 ?.textContent || "Report Data";
 
-            const head = Array.from(table.querySelectorAll("thead tr"))
-                .map(row => Array.from(row.querySelectorAll("th"))
-                    .map(cell => cell.innerText.trim()));
+            const head = Array.from(
+                table.querySelectorAll("thead tr")
+            ).map(row =>
+                Array.from(
+                    row.querySelectorAll("th")
+                ).map(cell =>
+                    cell.innerText.trim()
+                )
+            );
 
-            const body = Array.from(table.querySelectorAll("tbody tr"))
-                .filter(row => !row.querySelector(".report-table-empty"))
-                .map(row => Array.from(row.querySelectorAll("td"))
-                    .map(cell => cell.innerText.trim()));
+            const body = Array.from(
+                table.querySelectorAll("tbody tr")
+            )
+                .filter(row =>
+                    !row.querySelector(".report-table-empty")
+                )
+                .map(row =>
+                    Array.from(
+                        row.querySelectorAll("td")
+                    ).map(cell =>
+                        cell.innerText.trim()
+                    )
+                );
 
             if (!head.length) continue;
 
-            if (y > doc.internal.pageSize.getHeight() - 35) {
+            if (y > pageHeight - 35) {
                 doc.addPage();
                 y = 18;
             }
@@ -1640,8 +1900,6 @@ async function exportCurrentReportPDF() {
         for (let page = 1; page <= pageCount; page++) {
             doc.setPage(page);
 
-            const pageHeight = doc.internal.pageSize.getHeight();
-
             doc.setFont("helvetica", "normal");
             doc.setFontSize(8);
             doc.setTextColor(140, 151, 164);
@@ -1660,8 +1918,11 @@ async function exportCurrentReportPDF() {
             );
         }
 
-        const fileDate = new Date().toISOString().slice(0, 10);
-        const fileName = `SmartStock-${reportState.current}-${fileDate}.pdf`;
+        const fileDate =
+            new Date().toISOString().slice(0, 10);
+
+        const fileName =
+            `SmartStock-${reportState.current}-${fileDate}.pdf`;
 
         doc.save(fileName);
 
@@ -1669,7 +1930,11 @@ async function exportCurrentReportPDF() {
 
     } catch (error) {
         console.error("PDF export failed:", error);
-        setStatus(`PDF export failed: ${error.message}`, true);
+
+        setStatus(
+            `PDF export failed: ${error.message}`,
+            true
+        );
 
     } finally {
         exportButton.disabled = false;
@@ -1679,22 +1944,27 @@ async function exportCurrentReportPDF() {
 
 function addPDFMetrics(doc, margin, startY) {
     const metricCards = Array.from(
-        document.querySelectorAll("#report-view .report-metric-card")
+        document.querySelectorAll(
+            "#report-view .report-metric-card"
+        )
     );
 
     if (!metricCards.length) return;
 
-    const labels = metricCards.map(card => {
-        return card.querySelector(".report-metric-label")?.innerText.trim() || "";
-    });
+    const labels = metricCards.map(card =>
+        card.querySelector(".report-metric-label")
+            ?.innerText.trim() || ""
+    );
 
-    const values = metricCards.map(card => {
-        return card.querySelector(".report-metric-value")?.innerText.trim() || "";
-    });
+    const values = metricCards.map(card =>
+        card.querySelector(".report-metric-value")
+            ?.innerText.trim() || ""
+    );
 
-    const descriptions = metricCards.map(card => {
-        return card.querySelector(".report-metric-description")?.innerText.trim() || "";
-    });
+    const descriptions = metricCards.map(card =>
+        card.querySelector(".report-metric-description")
+            ?.innerText.trim() || ""
+    );
 
     const body = labels.map((label, index) => [
         label,
@@ -1727,14 +1997,16 @@ function addPDFMetrics(doc, margin, startY) {
     });
 }
 
-/* ========================================
+/* =====================================================
    GENERATED TIME
-======================================== */
+===================================================== */
 
 function updateGeneratedTime() {
-    const element = document.getElementById("report-generated-time");
+    const element =
+        document.getElementById("report-generated-time");
 
     if (!element) return;
 
-    element.textContent = `Last generated: ${new Date().toLocaleString("en-MY")}`;
+    element.textContent =
+        `Last generated: ${new Date().toLocaleString("en-MY")}`;
 }

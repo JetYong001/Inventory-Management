@@ -24,8 +24,6 @@ public class ReportConfigurationController {
         this.service = service;
     }
 
-    // CREATE CONFIGURATION
-
     @PostMapping
     public ResponseEntity<ReportConfigurationResponse> createConfiguration(
             @Valid @RequestBody ReportConfigurationRequest request) {
@@ -33,8 +31,6 @@ public class ReportConfigurationController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(service.createConfiguration(request));
     }
-
-    // GET ALL CONFIGURATIONS
 
     @GetMapping
     public ResponseEntity<List<ReportConfigurationResponse>>
@@ -44,8 +40,6 @@ public class ReportConfigurationController {
                 service.getAllConfigurations());
     }
 
-    // GET CONFIGURATION BY ID
-
     @GetMapping("/{configurationId}")
     public ResponseEntity<ReportConfigurationResponse>
     getConfigurationById(
@@ -54,8 +48,6 @@ public class ReportConfigurationController {
         return ResponseEntity.ok(
                 service.getConfigurationById(configurationId));
     }
-
-    // UPDATE CONFIGURATION
 
     @PutMapping("/{configurationId}")
     public ResponseEntity<ReportConfigurationResponse>
@@ -69,8 +61,6 @@ public class ReportConfigurationController {
                         request));
     }
 
-    // DELETE CONFIGURATION
-
     @DeleteMapping("/{configurationId}")
     public ResponseEntity<Void> deleteConfiguration(
             @PathVariable String configurationId) {
@@ -78,5 +68,14 @@ public class ReportConfigurationController {
         service.deleteConfiguration(configurationId);
 
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/auto-save")
+    public ResponseEntity<ReportConfigurationResponse>
+    autoSaveConfiguration(
+            @Valid @RequestBody ReportConfigurationRequest request) {
+
+        return ResponseEntity.ok(
+                service.autoSaveConfiguration(request));
     }
 }
