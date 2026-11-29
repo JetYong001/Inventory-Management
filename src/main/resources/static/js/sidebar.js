@@ -2,6 +2,7 @@
 "use strict";
 
 document.addEventListener("DOMContentLoaded", async () => {
+
     const sidebarContainer = document.querySelector("#sidebar-container");
 
     if (!sidebarContainer) return;
@@ -9,9 +10,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     const STORAGE_KEY = "smartstock-sidebar-collapsed";
     const MOBILE_BREAKPOINT = 760;
 
+    const PUBLIC_PAGES = [
+        "login.html",
+        "forgot_password.html",
+        "index.html"
+    ];
+
     function getLoggedInUser() {
-        const userData = localStorage.getItem("user")
-            || sessionStorage.getItem("user");
+        const userData =
+            localStorage.getItem("user") ||
+            sessionStorage.getItem("user");
 
         if (!userData) return null;
 
@@ -22,41 +30,71 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    function getUserRole() {
-        const user = getLoggedInUser();
+    function getToken() {
+        return localStorage.getItem("accessToken") ||
+            sessionStorage.getItem("accessToken");
+    }
 
-        if (!user || !user.role) return null;
+    function normalizeRole(value) {
 
-        const role = typeof user.role === "object"
-            ? user.role.name || user.role.authority || ""
-            : user.role;
+        if (value && typeof value === "object") {
+            value =
+                value.name ||
+                value.authority ||
+                value.role ||
+                "";
+        }
 
-        return String(role)
-            .replace(/^ROLE_/, "")
-            .toUpperCase()
-            .trim();
+        return String(value || "")
+            .replace(/^ROLE_/i, "")
+            .trim()
+            .toUpperCase();
     }
 
     function clearAuthentication() {
-        localStorage.removeItem("accessToken");
-        localStorage.removeItem("user");
 
-        sessionStorage.removeItem("accessToken");
-        sessionStorage.removeItem("user");
+        [
+            "accessToken",
+            "user"
+        ].forEach(key => {
+            localStorage.removeItem(key);
+            sessionStorage.removeItem(key);
+        });
     }
 
-    const role = getUserRole();
+    const user = getLoggedInUser();
+    const token = getToken();
 
-    if (!role) {
+    const role = normalizeRole(user?.role);
+
+    const currentPage =
+        window.location.pathname.split("/").pop() ||
+        "dashboard.html";
+
+    if (PUBLIC_PAGES.includes(currentPage)) {
+        return;
+    }
+
+    if (!token || !user || !role) {
         clearAuthentication();
         window.location.replace("/login.html");
         return;
     }
 
-    const permissions = {
+    const DEFAULT_PAGE = {
+        ADMIN: "/dashboard.html",
+        WAREHOUSE_STAFF: "/stock.html",
+        SALES_STAFF: "/sales-orders.html",
+        PURCHASE_STAFF: "/purchases.html"
+    };
+
+    const PAGE_PERMISSIONS = {
+
         "dashboard.html": ["ADMIN"],
 
         "users.html": ["ADMIN"],
+
+        "reports.html": ["ADMIN"],
 
         "products.html": [
             "ADMIN",
@@ -88,9 +126,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             "SALES_STAFF"
         ],
 
-        "invoices.html": [
+        "purchases.html": [
             "ADMIN",
-            "SALES_STAFF",
+            "WAREHOUSE_STAFF",
+            "PURCHASE_STAFF"
+        ],
+
+        "purchase-returns.html": [
+            "ADMIN",
             "PURCHASE_STAFF"
         ],
 
@@ -99,16 +142,110 @@ document.addEventListener("DOMContentLoaded", async () => {
             "WAREHOUSE_STAFF"
         ],
 
-        "reports.html": ["ADMIN"]
+        "invoices.html": [
+            "ADMIN",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+
+        "payments.html": [
+            "ADMIN",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+
+        "outstanding.html": [
+            "ADMIN",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+
+        "credits.html": [
+            "ADMIN",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+
+        "credit-notes.html": [
+            "ADMIN",
+            "SALES_STAFF",
+            "PURCHASE_STAFF"
+        ],
+
+        "refunds.html": [
+            "ADMIN",
+            "SALES_STAFF"
+        ]
     };
 
+    const NAV_ITEMS = [
+        ["Dashboard", "dashboard.html"],
+        ["Products", "products.html"],
+        ["Categories", "categories.html"],
+        ["Business Partners", "business-partners.html"],
+        ["Sales Orders", "sales-orders.html"],
+        ["Sales Returns", "sales-returns.html"],
+        ["Purchases", "purchases.html"],
+        ["Purchase Returns", "purchase-returns.html"],
+        ["Stock", "stock.html"],
+        ["Invoices", "invoices.html"],
+        ["Payments", "payments.html"],
+        ["Outstanding", "outstanding.html"],
+        ["Credits", "credits.html"],
+        ["Credit Notes", "credit-notes.html"],
+        ["Refunds", "refunds.html"],
+        ["Reports & Analytics", "reports.html"],
+        ["User Management", "users.html"]
+    ];
+
+    function isAllowed(page) {
+
+        const allowedRoles = PAGE_PERMISSIONS[page];
+
+        return Boolean(
+            allowedRoles &&
+            allowedRoles.includes(role)
+        );
+    }
+
+    function redirectToDefault() {
+
+        window.location.replace(
+            DEFAULT_PAGE[role] || "/login.html"
+        );
+    }
+
+    // Force password change before accessing other pages.
+
+    if (user.mustChangePassword === true) {
+
+        if (currentPage !== "change-password.html") {
+            window.location.replace("/change-password.html");
+        }
+
+        return;
+    }
+
+    if (currentPage === "change-password.html") {
+        redirectToDefault();
+        return;
+    }
+
+    // Protect direct URL access.
+
+    if (!isAllowed(currentPage)) {
+        redirectToDefault();
+        return;
+    }
+
     try {
-        const response = await fetch("/components/sidebar/sidebar.html");
+
+        const response = await fetch(
+            "/components/sidebar/sidebar.html"
+        );
 
         if (!response.ok) {
-            throw new Error(
-                `Sidebar loading failed: ${response.status}`
-            );
+            throw new Error("Unable to load sidebar.");
         }
 
         const html = await response.text();
@@ -116,60 +253,141 @@ document.addEventListener("DOMContentLoaded", async () => {
         sidebarContainer.outerHTML = html.trim();
 
         const sidebar = document.querySelector("#sidebar");
+        const nav = sidebar?.querySelector(".side-nav");
+
         const collapseButton = document.querySelector(
             "#sidebar-collapse-button"
         );
+
         const menuButton = document.querySelector("#menu-button");
 
-        if (!sidebar || !collapseButton) return;
-
-        const brandLink = sidebar.querySelector(".sidebar-brand");
-        const logoutLink = sidebar.querySelector(".sidebar-logout");
-
-        if (brandLink && role !== "ADMIN") {
-            brandLink.href = "/products.html";
+        if (!sidebar || !nav || !collapseButton) {
+            throw new Error("Sidebar elements not found.");
         }
 
-        sidebar.querySelectorAll(".side-nav__item").forEach(link => {
+        // Preserve existing navigation elements and their icons.
+
+        const existingLinks = new Map();
+
+        nav.querySelectorAll(".side-nav__item").forEach(link => {
+
             const href = link.getAttribute("href");
 
-            if (!href) {
-                link.hidden = true;
-                return;
+            if (href) {
+                existingLinks.set(
+                    href.split("/").pop(),
+                    link
+                );
             }
-
-            // ADMIN can access every sidebar item.
-            if (role === "ADMIN") {
-                link.hidden = false;
-                return;
-            }
-
-            // Company & Users is ADMIN only.
-            if (href === "#company" || href.startsWith("#")) {
-                link.hidden = true;
-                return;
-            }
-
-            const page = href.split("/").pop();
-            const allowedRoles = permissions[page] || [];
-
-            link.hidden = !allowedRoles.includes(role);
         });
 
-        if (logoutLink) {
-            logoutLink.addEventListener("click", event => {
-                event.preventDefault();
+        // Create missing navigation links using existing CSS classes.
 
-                clearAuthentication();
+        function createNavLink(label, page) {
 
-                window.location.replace("/login.html");
-            });
+            const link = document.createElement("a");
+
+            link.className = "side-nav__item";
+            link.href = "/" + page;
+            link.title = label;
+
+            const svg = document.createElementNS(
+                "http://www.w3.org/2000/svg",
+                "svg"
+            );
+
+            svg.setAttribute("viewBox", "0 0 24 24");
+            svg.setAttribute("aria-hidden", "true");
+
+            const path = document.createElementNS(
+                "http://www.w3.org/2000/svg",
+                "path"
+            );
+
+            path.setAttribute(
+                "d",
+                "M6 3h9l5 5v13H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M14 3v6h6 M8 13h8 M8 17h8"
+            );
+
+            svg.appendChild(path);
+
+            const span = document.createElement("span");
+
+            span.className = "side-nav__label";
+            span.textContent = label;
+
+            link.append(svg, span);
+
+            return link;
         }
+
+        // Rebuild navigation order without changing its visual styling.
+
+        const fragment = document.createDocumentFragment();
+
+        NAV_ITEMS.forEach(([label, page]) => {
+
+            if (!isAllowed(page)) return;
+
+            const link =
+                existingLinks.get(page) ||
+                createNavLink(label, page);
+
+            link.hidden = false;
+
+            fragment.appendChild(link);
+        });
+
+        nav.replaceChildren(fragment);
+
+        // Set correct landing page.
+
+        const brandLink = sidebar.querySelector(".sidebar-brand");
+
+        if (brandLink) {
+            brandLink.href = DEFAULT_PAGE[role];
+        }
+
+        // Active navigation.
+
+        nav.querySelectorAll(".side-nav__item").forEach(link => {
+
+            const page = link.getAttribute("href")
+                .split("/")
+                .pop();
+
+            link.classList.toggle(
+                "is-active",
+                page === currentPage
+            );
+
+            if (page === currentPage) {
+                link.setAttribute("aria-current", "page");
+            } else {
+                link.removeAttribute("aria-current");
+            }
+        });
+
+        // Logout.
+
+        const logoutLink = sidebar.querySelector(".sidebar-logout");
+
+        logoutLink?.addEventListener("click", event => {
+
+            event.preventDefault();
+
+            clearAuthentication();
+
+            window.location.replace("/login.html");
+        });
+
+        // Collapse and expand.
 
         const isMobile = () =>
             window.innerWidth <= MOBILE_BREAKPOINT;
 
         function setCollapsed(collapsed, save = true) {
+
             document.body.classList.toggle(
                 "sidebar-collapsed",
                 collapsed
@@ -182,13 +400,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             collapseButton.setAttribute(
                 "aria-label",
-                collapsed ? "Expand sidebar" : "Collapse sidebar"
+                collapsed
+                    ? "Expand sidebar"
+                    : "Collapse sidebar"
             );
 
-            collapseButton.setAttribute(
-                "title",
-                collapsed ? "Expand sidebar" : "Collapse sidebar"
-            );
+            collapseButton.title = collapsed
+                ? "Expand sidebar"
+                : "Collapse sidebar";
 
             if (save) {
                 localStorage.setItem(
@@ -204,6 +423,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         );
 
         collapseButton.addEventListener("click", () => {
+
             if (isMobile()) return;
 
             const collapsed = document.body.classList.contains(
@@ -213,28 +433,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             setCollapsed(!collapsed);
         });
 
-        const currentPage =
-            window.location.pathname.split("/").pop()
-            || "dashboard.html";
-
-        sidebar.querySelectorAll(".side-nav__item").forEach(link => {
-            link.classList.remove("is-active");
-            link.removeAttribute("aria-current");
-
-            if (link.hidden) return;
-
-            const href = link.getAttribute("href");
-
-            if (!href || href.startsWith("#")) return;
-
-            if (href.split("/").pop() === currentPage) {
-                link.classList.add("is-active");
-                link.setAttribute("aria-current", "page");
-            }
-        });
+        // Mobile navigation.
 
         if (menuButton) {
+
             menuButton.addEventListener("click", () => {
+
                 const isOpen = sidebar.classList.toggle("is-open");
 
                 menuButton.setAttribute(
@@ -244,12 +448,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
                 menuButton.setAttribute(
                     "aria-label",
-                    isOpen ? "Close navigation" : "Open navigation"
+                    isOpen
+                        ? "Close navigation"
+                        : "Open navigation"
                 );
             });
         }
 
         document.addEventListener("click", event => {
+
             if (
                 !isMobile() ||
                 !sidebar.classList.contains("is-open")
@@ -266,11 +473,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             sidebar.classList.remove("is-open");
 
-            menuButton?.setAttribute("aria-expanded", "false");
+            menuButton?.setAttribute(
+                "aria-expanded",
+                "false"
+            );
         });
 
         window.addEventListener("resize", () => {
+
             if (!isMobile()) {
+
                 sidebar.classList.remove("is-open");
 
                 menuButton?.setAttribute(
@@ -281,6 +493,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
     } catch (error) {
-        console.error("Sidebar initialization failed:", error);
+
+        console.error(
+            "Sidebar initialization failed:",
+            error
+        );
     }
 });
