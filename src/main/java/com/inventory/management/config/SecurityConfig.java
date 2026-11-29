@@ -1,3 +1,4 @@
+
 package com.inventory.management.config;
 
 import com.inventory.management.entity.User;
@@ -15,6 +16,10 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -29,17 +34,16 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
-import org.springframework.security.authorization.AuthorizationDecision;
-import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 
@@ -54,17 +58,18 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-    // Load the user account from the database during login.
     @Bean
     public UserDetailsService userDetailsService(
             UserRepository userRepository
     ) {
         return email -> {
+
             User user = userRepository
                     .findByEmailIgnoreCase(email)
                     .orElseThrow(() ->
@@ -82,12 +87,12 @@ public class SecurityConfig {
         };
     }
 
-    // Authenticate email and password using BCrypt.
     @Bean
     public AuthenticationManager authenticationManager(
             UserDetailsService userDetailsService,
             PasswordEncoder passwordEncoder
     ) {
+
         DaoAuthenticationProvider provider =
                 new DaoAuthenticationProvider(userDetailsService);
 
@@ -96,7 +101,6 @@ public class SecurityConfig {
         return new ProviderManager(provider);
     }
 
-    // Read the Base64 secret and verify that it is sufficiently long.
     private SecretKey createSecretKey(String secretBase64) {
 
         if (secretBase64 == null || secretBase64.isBlank()) {
@@ -129,6 +133,7 @@ public class SecurityConfig {
     public JwtEncoder jwtEncoder(
             @Value("${app.jwt.secret-base64:}") String secretBase64
     ) {
+
         SecretKey secretKey = createSecretKey(secretBase64);
 
         return new NimbusJwtEncoder(
@@ -140,6 +145,7 @@ public class SecurityConfig {
     public JwtDecoder jwtDecoder(
             @Value("${app.jwt.secret-base64:}") String secretBase64
     ) {
+
         SecretKey secretKey = createSecretKey(secretBase64);
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder
@@ -154,7 +160,6 @@ public class SecurityConfig {
         return decoder;
     }
 
-    // Convert JWT role claims into Spring Security authorities.
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
 
@@ -183,9 +188,10 @@ public class SecurityConfig {
         return converter;
     }
 
-    // Require an ADMIN role and a completed password change.
     private AuthorizationManager<RequestAuthorizationContext>
-    adminAndPasswordChangeCompleted() {
+    roleAccess(String... allowedRoles) {
+
+        Set<String> requiredRoles = Set.of(allowedRoles);
 
         return (authenticationSupplier, context) -> {
 
@@ -196,25 +202,23 @@ public class SecurityConfig {
                 return new AuthorizationDecision(false);
             }
 
-            boolean isAdmin = authentication.getAuthorities()
-                    .stream()
-                    .anyMatch(authority ->
-                            authority.getAuthority().equals("ROLE_ADMIN")
-                    );
-
-            boolean mustChangePassword = Boolean.TRUE.equals(
+            boolean passwordChanged = !Boolean.TRUE.equals(
                     jwtAuth.getToken()
                             .getClaims()
                             .get("mustChangePassword")
             );
 
+            boolean hasRole = authentication.getAuthorities()
+                    .stream()
+                    .map(GrantedAuthority::getAuthority)
+                    .anyMatch(requiredRoles::contains);
+
             return new AuthorizationDecision(
-                    isAdmin && !mustChangePassword
+                    passwordChanged && hasRole
             );
         };
     }
 
-    // Require a completed password change for other API operations.
     private AuthorizationManager<RequestAuthorizationContext>
     passwordChangeCompleted() {
 
@@ -227,17 +231,27 @@ public class SecurityConfig {
                 return new AuthorizationDecision(false);
             }
 
-            boolean mustChangePassword = Boolean.TRUE.equals(
+            boolean passwordChanged = !Boolean.TRUE.equals(
                     jwtAuth.getToken()
                             .getClaims()
                             .get("mustChangePassword")
             );
 
-            return new AuthorizationDecision(
-                    !mustChangePassword
-            );
+            return new AuthorizationDecision(passwordChanged);
         };
     }
+
+    private static final String ADMIN = "ROLE_ADMIN";
+    private static final String WAREHOUSE = "ROLE_WAREHOUSE_STAFF";
+    private static final String SALES = "ROLE_SALES_STAFF";
+    private static final String PURCHASE = "ROLE_PURCHASE_STAFF";
+
+    private static final String[] ALL_ROLES = {
+            ADMIN,
+            WAREHOUSE,
+            SALES,
+            PURCHASE
+    };
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -247,39 +261,215 @@ public class SecurityConfig {
 
         http
                 .csrf(csrf -> csrf.disable())
+
                 .cors(Customizer.withDefaults())
+
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(
                                 SessionCreationPolicy.STATELESS
                         )
                 )
+
                 .formLogin(form -> form.disable())
+
                 .httpBasic(basic -> basic.disable())
+
                 .authorizeHttpRequests(authorize -> authorize
 
-                        // Public login endpoint.
+                        .requestMatchers(
+                                HttpMethod.OPTIONS,
+                                "/**"
+                        ).permitAll()
+
+                        // Authentication
+
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/login"
                         ).permitAll()
 
-                        // An authenticated user can change their password.
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/change-password"
                         ).authenticated()
 
-                        // Only an ADMIN who has changed their password
-                        // can access User Management.
+                        // User Management
+
                         .requestMatchers("/api/users/**")
-                        .access(adminAndPasswordChangeCompleted())
+                        .access(roleAccess(ADMIN))
 
-                        // Other API operations require a valid JWT and
-                        // a completed password change.
-                        .requestMatchers("/api/**")
-                        .access(passwordChangeCompleted())
+                        // Products
 
-                        // Allow the frontend HTML, CSS and JavaScript to load.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/products",
+                                "/api/products/**"
+                        ).access(roleAccess(ALL_ROLES))
+
+                        .requestMatchers("/api/products/**")
+                        .access(roleAccess(ADMIN))
+
+                        // Categories
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/categories",
+                                "/api/categories/**"
+                        ).access(roleAccess(ALL_ROLES))
+
+                        .requestMatchers("/api/categories/**")
+                        .access(roleAccess(ADMIN))
+
+                        // Suppliers
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/suppliers",
+                                "/api/suppliers/**"
+                        ).access(roleAccess(ADMIN, WAREHOUSE, PURCHASE))
+
+                        .requestMatchers("/api/suppliers/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
+
+                        // Customers
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/customers",
+                                "/api/customers/**"
+                        ).access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers("/api/customers/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        // Inventory
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/inventory",
+                                "/api/inventory/**"
+                        ).access(roleAccess(ALL_ROLES))
+
+                        .requestMatchers("/api/inventory/**")
+                        .access(roleAccess(ADMIN, WAREHOUSE))
+
+                        // Purchases
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/purchases",
+                                "/api/purchases/**"
+                        ).access(roleAccess(ADMIN, PURCHASE, WAREHOUSE))
+
+                        .requestMatchers("/api/purchases/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
+
+                        // Goods Received Notes
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/grn",
+                                "/api/grn/**"
+                        ).access(roleAccess(ADMIN, WAREHOUSE, PURCHASE))
+
+                        .requestMatchers("/api/grn/**")
+                        .access(roleAccess(ADMIN, WAREHOUSE))
+
+                        // Sales
+
+                        .requestMatchers("/api/sales/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers("/api/sales")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers("/api/sales-invoices/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers("/api/sales-returns/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers("/api/sales-credit-notes/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        // Customer Credits and Refunds
+
+                        .requestMatchers("/api/customer-credits/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers("/api/customer-refunds/**")
+                        .access(roleAccess(ADMIN, SALES))
+
+                        // Purchase Returns and Invoices
+
+                        .requestMatchers("/api/purchase-returns/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
+
+                        .requestMatchers("/api/purchase-invoices/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
+
+                        .requestMatchers("/api/purchase-credit-notes/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
+
+                        // Supplier Credits
+
+                        .requestMatchers("/api/supplier-credits/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
+
+                        // Payments
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/payments/sales-invoice/**"
+                        ).access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/payments/purchase-invoice/**"
+                        ).access(roleAccess(ADMIN, PURCHASE))
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/payments/sales-invoice/**"
+                        ).access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/payments/purchase-invoice/**"
+                        ).access(roleAccess(ADMIN, PURCHASE))
+
+                        .requestMatchers("/api/payments/**")
+                        .access(roleAccess(ADMIN))
+
+                        // Outstanding
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/outstanding/customers"
+                        ).access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/outstanding/suppliers"
+                        ).access(roleAccess(ADMIN, PURCHASE))
+
+                        .requestMatchers("/api/outstanding/**")
+                        .access(roleAccess(ADMIN))
+
+                        // Reports
+
+                        .requestMatchers("/api/reports/**")
+                        .access(roleAccess(ADMIN))
+
+                        .requestMatchers("/api/generated-reports/**")
+                        .access(roleAccess(ADMIN))
+
+                        // All other API endpoints are denied by default.
+
+                        .requestMatchers("/api/**").denyAll()
+
+                        // Frontend resources
+
                         .requestMatchers(
                                 "/",
                                 "/**/*.html",
@@ -292,6 +482,7 @@ public class SecurityConfig {
 
                         .anyRequest().denyAll()
                 )
+
                 .oauth2ResourceServer(oauth2 ->
                         oauth2.jwt(jwt ->
                                 jwt.jwtAuthenticationConverter(
@@ -306,15 +497,22 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
 
-        CorsConfiguration configuration = new CorsConfiguration();
+        CorsConfiguration configuration =
+                new CorsConfiguration();
 
         configuration.setAllowedOriginPatterns(List.of("*"));
+
         configuration.setAllowedMethods(
                 List.of(
-                        "GET", "POST", "PUT",
-                        "PATCH", "DELETE", "OPTIONS"
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE",
+                        "OPTIONS"
                 )
         );
+
         configuration.setAllowedHeaders(List.of("*"));
 
         UrlBasedCorsConfigurationSource source =
