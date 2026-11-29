@@ -1,11 +1,10 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.Product;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -44,8 +43,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findAllByOrderByProductNameAsc();
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT p FROM Product p WHERE p.id = :productId")
+    @Query(
+            value = "SELECT * FROM products WHERE id = :productId FOR UPDATE",
+            nativeQuery = true
+    )
     Optional<Product> findByIdForUpdate(
             @Param("productId") Long productId
     );

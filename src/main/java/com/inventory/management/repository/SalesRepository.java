@@ -1,10 +1,9 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.Sales;
 import com.inventory.management.enums.SalesStatus;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,8 +15,10 @@ public interface SalesRepository extends JpaRepository<Sales, Long> {
 
     boolean existsBySalesNumber(String salesNumber);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT s FROM Sales s WHERE s.id = :id")
+    @Query(
+            value = "SELECT * FROM sales WHERE id = :id FOR UPDATE",
+            nativeQuery = true
+    )
     Optional<Sales> findByIdForUpdate(@Param("id") Long id);
 
     List<Sales> findByStatusAndSalesDateBetweenOrderBySalesDateAsc(
@@ -25,5 +26,4 @@ public interface SalesRepository extends JpaRepository<Sales, Long> {
             LocalDateTime startDate,
             LocalDateTime endDate
     );
-
 }

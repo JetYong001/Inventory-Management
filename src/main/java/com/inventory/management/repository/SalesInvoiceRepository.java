@@ -1,15 +1,13 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.SalesInvoice;
 import com.inventory.management.enums.SalesInvoiceStatus;
-import java.util.List;
-import jakarta.persistence.LockModeType;
-
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface SalesInvoiceRepository
@@ -27,7 +25,9 @@ public interface SalesInvoiceRepository
 
     Optional<SalesInvoice> findByInvoiceNumber(String invoiceNumber);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT i FROM SalesInvoice i WHERE i.id = :id")
+    @Query(
+            value = "SELECT * FROM sales_invoices WHERE id = :id FOR UPDATE",
+            nativeQuery = true
+    )
     Optional<SalesInvoice> findByIdForUpdate(@Param("id") Long id);
 }
