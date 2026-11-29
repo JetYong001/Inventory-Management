@@ -1,39 +1,137 @@
-const form = document.querySelector('#login-form');
-const email = document.querySelector('#email');
-const password = document.querySelector('#password');
-const message = document.querySelector('#form-message');
-const toggle = document.querySelector('.password-toggle');
+const API_BASE_URL = "/api/auth";
 
-function setError(input, text) {
-  input.classList.toggle('invalid', Boolean(text));
-  document.querySelector(`#${input.id}-error`).textContent = text;
+const loginForm = document.getElementById("login-form");
+const emailInput = document.getElementById("email");
+const passwordInput = document.getElementById("password");
+const rememberInput = document.getElementById("remember");
+const loginButton = document.getElementById("login-button");
+const passwordToggle = document.getElementById("password-toggle");
+const formMessage = document.getElementById("form-message");
+const emailError = document.getElementById("email-error");
+const passwordError = document.getElementById("password-error");
+
+function showMessage(message) {
+  formMessage.textContent = message;
+  formMessage.classList.add("show");
 }
 
-toggle.addEventListener('click', () => {
-  const showing = password.type === 'text';
-  password.type = showing ? 'password' : 'text';
-  toggle.textContent = showing ? 'Show' : 'Hide';
-  toggle.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
-  toggle.setAttribute('aria-pressed', String(!showing));
+function clearMessages() {
+  formMessage.textContent = "";
+  formMessage.classList.remove("show");
+
+  emailError.textContent = "";
+  passwordError.textContent = "";
+
+  emailInput.classList.remove("invalid");
+  passwordInput.classList.remove("invalid");
+}
+
+function getErrorMessage(data) {
+  if (typeof data === "string") {
+    return data;
+  }
+
+  return data?.message
+      || data?.error
+      || data?.detail
+      || "Unable to sign in. Please check your email and password.";
+}
+
+function saveAuthentication(authData) {
+  localStorage.removeItem("accessToken");
+  localStorage.removeItem("user");
+  sessionStorage.removeItem("accessToken");
+  sessionStorage.removeItem("user");
+
+  const storage = rememberInput.checked ? localStorage : sessionStorage;
+
+  storage.setItem("accessToken", authData.accessToken);
+  storage.setItem("user", JSON.stringify({
+    userId: authData.userId,
+    fullName: authData.fullName,
+    email: authData.email,
+    role: authData.role,
+    mustChangePassword: authData.mustChangePassword
+  }));
+}
+
+passwordToggle.addEventListener("click", () => {
+  const isPassword = passwordInput.type === "password";
+
+  passwordInput.type = isPassword ? "text" : "password";
+  passwordToggle.textContent = isPassword ? "Hide" : "Show";
+  passwordToggle.setAttribute("aria-label", isPassword ? "Hide password" : "Show password");
+  passwordToggle.setAttribute("aria-pressed", String(isPassword));
 });
 
-[email, password].forEach((input) => input.addEventListener('input', () => setError(input, '')));
-
-form.addEventListener('submit', (event) => {
+loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  message.classList.remove('show');
-  const emailError = email.validity.valueMissing ? 'Email address is required.' : email.validity.typeMismatch ? 'Enter a valid email address.' : '';
-  const passwordError = password.validity.valueMissing ? 'Password is required.' : password.value.length < 8 ? 'Password must contain at least 8 characters.' : '';
-  setError(email, emailError);
-  setError(password, passwordError);
+  clearMessages();
 
-  if (emailError || passwordError) {
-    message.textContent = 'Please correct the highlighted fields and try again.';
-    message.classList.add('show');
+  const email = emailInput.value.trim();
+  const password = passwordInput.value;
+
+  let hasError = false;
+
+  if (!email) {
+    emailError.textContent = "Email address is required.";
+    emailInput.classList.add("invalid");
+    hasError = true;
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    emailError.textContent = "Please enter a valid email address.";
+    emailInput.classList.add("invalid");
+    hasError = true;
+  }
+
+  if (!password) {
+    passwordError.textContent = "Password is required.";
+    passwordInput.classList.add("invalid");
+    hasError = true;
+  }
+
+  if (hasError) {
     return;
   }
 
-  // Replace this placeholder with a POST request to the Spring Boot authentication API.
-  message.textContent = 'The login interface is ready. Authentication API integration comes next.';
-  message.classList.add('show');
+  loginButton.disabled = true;
+  loginButton.textContent = "Signing in...";
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/login`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        email: email,
+        password: password
+      })
+    });
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(getErrorMessage(data));
+    }
+
+    if (!data?.accessToken) {
+      throw new Error("Login response does not contain an access token.");
+    }
+
+    saveAuthentication(data);
+
+    if (data.mustChangePassword === true) {
+      window.location.replace("/change-password.html");
+      return;
+    }
+
+    window.location.replace("/dashboard.html");
+
+  } catch (error) {
+    showMessage(error.message || "Something went wrong. Please try again.");
+
+  } finally {
+    loginButton.disabled = false;
+    loginButton.innerHTML = 'Sign in <span aria-hidden="true">→</span>';
+  }
 });
