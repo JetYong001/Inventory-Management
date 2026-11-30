@@ -1,7 +1,6 @@
 
 "use strict";
 
-const API_BASE_URL = "";
 const PAGE_SIZE = 10;
 
 let suppliers = [];
@@ -61,21 +60,62 @@ const elements = {
     editFromDetails: document.getElementById("edit-from-details")
 };
 
+function getUser() {
+    const raw = localStorage.getItem("user")
+        || sessionStorage.getItem("user");
 
-/* ========================================
+    try {
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        return null;
+    }
+}
+
+const user = getUser();
+
+const role = String(user?.role || "")
+    .replace(/^ROLE_/i, "")
+    .trim()
+    .toUpperCase();
+
+const isAdmin = role === "ADMIN";
+const isSales = role === "SALES_STAFF";
+const isPurchase = role === "PURCHASE_STAFF";
+const isWarehouse = role === "WAREHOUSE_STAFF";
+
+const canViewSuppliers =
+    isAdmin || isPurchase || isWarehouse;
+
+const canViewCustomers =
+    isAdmin || isSales;
+
+const canManageSuppliers =
+    isAdmin || isPurchase;
+
+const canManageCustomers =
+    isAdmin || isSales;
+
+const canManagePartners =
+    canManageSuppliers || canManageCustomers;
+
+document.addEventListener(
+    "DOMContentLoaded",
+    initializePartners
+);
+
+/* ================================
    API
-======================================== */
+================================ */
 
 async function apiRequest(endpoint, options = {}) {
-
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const response = await fetch(endpoint, {
         ...options,
         headers: {
             Accept: "application/json",
-            ...(options.body ? {
-                "Content-Type": "application/json"
-            } : {}),
-            ...options.headers
+            ...(options.body
+                ? { "Content-Type": "application/json" }
+                : {}),
+            ...(options.headers || {})
         }
     });
 
@@ -92,51 +132,73 @@ async function apiRequest(endpoint, options = {}) {
     }
 
     if (!response.ok) {
-
-        let message =
-            data?.message ||
-            data?.error ||
-            data?.detail;
-
-        if (!message && typeof data === "string") {
-            message = data;
-        }
+        const message =
+            data?.message
+            || data?.error
+            || data?.detail
+            || (typeof data === "string" ? data : null)
+            || response.statusText;
 
         throw new Error(
-            `${response.status}: ${message || response.statusText}`
+            `${response.status}: ${message}`
         );
     }
 
     return data;
 }
 
+function normalizeArray(result) {
+    if (Array.isArray(result)) return result;
+    if (Array.isArray(result?.content)) return result.content;
+    if (Array.isArray(result?.data)) return result.data;
+    return [];
+}
 
 async function loadSuppliers() {
+    if (!canViewSuppliers) return [];
 
-    const result = await apiRequest("/api/suppliers");
-
-    return Array.isArray(result) ? result : [];
+    return normalizeArray(
+        await apiRequest("/api/suppliers")
+    );
 }
-
 
 async function loadCustomers() {
+    if (!canViewCustomers) return [];
 
-    const result = await apiRequest("/api/customers");
-
-    return Array.isArray(result) ? result : [];
+    return normalizeArray(
+        await apiRequest("/api/customers")
+    );
 }
 
-
-/* ========================================
+/* ================================
    INITIALIZATION
-======================================== */
-
-document.addEventListener("DOMContentLoaded", initializePartners);
-
+================================ */
 
 async function initializePartners() {
-
     bindEvents();
+
+    if (!user || !(
+        canViewSuppliers || canViewCustomers
+    )) {
+        elements.addButton.hidden = true;
+
+        elements.tableBody.innerHTML = `
+            <tr>
+                <td colspan="6" class="table-empty">
+                    You do not have permission to view business partners.
+                </td>
+            </tr>
+        `;
+
+        showPageMessage(
+            "You do not have permission to access this page."
+        );
+
+        return;
+    }
+
+    configureTabs();
+    configureFormPermissions();
 
     elements.tableBody.innerHTML = `
         <tr>
@@ -147,10 +209,9 @@ async function initializePartners() {
     `;
 
     try {
-
         await reloadPartners();
-
     } catch (error) {
+        console.error(error);
 
         elements.tableBody.innerHTML = `
             <tr>
@@ -164,19 +225,85 @@ async function initializePartners() {
     }
 }
 
+/* ================================
+   ROLE PERMISSIONS
+================================ */
 
-/* ========================================
+function configureTabs() {
+    document.querySelectorAll(".partner-tab").forEach(tab => {
+        const type = tab.dataset.tab;
+
+        let allowed = false;
+
+        if (type === "all") {
+            allowed = isAdmin;
+        } else if (type === "supplier") {
+            allowed = canViewSuppliers;
+        } else if (type === "customer") {
+            allowed = canViewCustomers;
+        }
+
+        tab.hidden = !allowed;
+        tab.style.display = allowed ? "" : "none";
+    });
+
+    if (!isAdmin) {
+        activeTab = canViewCustomers
+            ? "customer"
+            : "supplier";
+    }
+
+    document.querySelectorAll(".partner-tab").forEach(tab => {
+        tab.classList.toggle(
+            "is-active",
+            tab.dataset.tab === activeTab
+        );
+    });
+}
+
+function configureFormPermissions() {
+    elements.addButton.hidden = !canManagePartners;
+
+    elements.partnerType.querySelectorAll("option").forEach(option => {
+        const allowed = option.value === "supplier"
+            ? canManageSuppliers
+            : canManageCustomers;
+
+        option.disabled = !allowed;
+        option.hidden = !allowed;
+    });
+}
+
+function canViewType(type) {
+    return type === "supplier"
+        ? canViewSuppliers
+        : canViewCustomers;
+}
+
+function canManageType(type) {
+    return type === "supplier"
+        ? canManageSuppliers
+        : canManageCustomers;
+}
+
+/* ================================
    EVENTS
-======================================== */
+================================ */
 
 function bindEvents() {
-
     elements.addButton.addEventListener("click", () => {
         openPartnerModal();
     });
 
-    elements.closeModal.addEventListener("click", closePartnerModal);
-    elements.cancelModal.addEventListener("click", closePartnerModal);
+    elements.closeModal.addEventListener(
+        "click",
+        closePartnerModal
+    );
+
+    elements.cancelModal.addEventListener(
+        "click",
+        closePartnerModal
+    );
 
     elements.modal.addEventListener("click", event => {
         if (event.target.matches("[data-close-modal]")) {
@@ -184,7 +311,10 @@ function bindEvents() {
         }
     });
 
-    elements.form.addEventListener("submit", savePartner);
+    elements.form.addEventListener(
+        "submit",
+        savePartner
+    );
 
     elements.search.addEventListener("input", () => {
         currentPage = 0;
@@ -197,10 +327,14 @@ function bindEvents() {
     });
 
     document.querySelectorAll(".partner-tab").forEach(tab => {
-
         tab.addEventListener("click", () => {
+            const type = tab.dataset.tab;
 
-            activeTab = tab.dataset.tab;
+            if (type === "all" && !isAdmin) return;
+            if (type === "supplier" && !canViewSuppliers) return;
+            if (type === "customer" && !canViewCustomers) return;
+
+            activeTab = type;
             currentPage = 0;
 
             document.querySelectorAll(".partner-tab").forEach(item => {
@@ -215,7 +349,6 @@ function bindEvents() {
     });
 
     elements.previousPage.addEventListener("click", () => {
-
         if (currentPage > 0) {
             currentPage--;
             renderPartners();
@@ -223,7 +356,6 @@ function bindEvents() {
     });
 
     elements.nextPage.addEventListener("click", () => {
-
         const totalPages = Math.ceil(
             getFilteredPartners().length / PAGE_SIZE
         );
@@ -234,9 +366,15 @@ function bindEvents() {
         }
     });
 
-    elements.tableBody.addEventListener("click", handleTableAction);
+    elements.tableBody.addEventListener(
+        "click",
+        handleTableAction
+    );
 
-    elements.closeDetails.addEventListener("click", closeDetailsModal);
+    elements.closeDetails.addEventListener(
+        "click",
+        closeDetailsModal
+    );
 
     elements.closeDetailsButton.addEventListener(
         "click",
@@ -244,26 +382,26 @@ function bindEvents() {
     );
 
     elements.detailsModal.addEventListener("click", event => {
-
         if (event.target.matches("[data-close-details]")) {
             closeDetailsModal();
         }
     });
 
     elements.editFromDetails.addEventListener("click", () => {
-
         if (!selectedPartner) return;
 
         const partner = selectedPartner;
+
+        if (!canManageType(partner.partnerType)) {
+            return;
+        }
 
         closeDetailsModal();
         openPartnerModal(partner);
     });
 
     document.addEventListener("keydown", event => {
-
         if (event.key === "Escape") {
-
             if (!elements.modal.hidden) {
                 closePartnerModal();
             }
@@ -275,13 +413,11 @@ function bindEvents() {
     });
 }
 
-
-/* ========================================
+/* ================================
    DATA
-======================================== */
+================================ */
 
 function rebuildPartners() {
-
     partners = [
         ...suppliers.map(item => ({
             ...item,
@@ -299,9 +435,7 @@ function rebuildPartners() {
     ];
 }
 
-
 function updateSummary() {
-
     const activeCount = partners.filter(
         partner => partner.active === true
     ).length;
@@ -310,34 +444,42 @@ function updateSummary() {
         partners.length.toLocaleString();
 
     elements.totalSuppliers.textContent =
-        suppliers.length.toLocaleString();
+        canViewSuppliers
+            ? suppliers.length.toLocaleString()
+            : "—";
 
     elements.totalCustomers.textContent =
-        customers.length.toLocaleString();
+        canViewCustomers
+            ? customers.length.toLocaleString()
+            : "—";
 
     elements.activePartners.textContent =
         activeCount.toLocaleString();
 
-    elements.allTabCount.textContent = partners.length;
-    elements.supplierTabCount.textContent = suppliers.length;
-    elements.customerTabCount.textContent = customers.length;
+    elements.allTabCount.textContent =
+        partners.length;
+
+    elements.supplierTabCount.textContent =
+        canViewSuppliers ? suppliers.length : "—";
+
+    elements.customerTabCount.textContent =
+        canViewCustomers ? customers.length : "—";
 }
 
-
-/* ========================================
+/* ================================
    FILTERING
-======================================== */
+================================ */
 
 function getFilteredPartners() {
+    const keyword =
+        elements.search.value.trim().toLowerCase();
 
-    const keyword = elements.search.value.trim().toLowerCase();
     const status = elements.statusFilter.value;
 
     return partners.filter(partner => {
-
         const matchesTab =
-            activeTab === "all" ||
-            partner.partnerType === activeTab;
+            activeTab === "all"
+            || partner.partnerType === activeTab;
 
         const searchableValues = [
             partner.partnerCode,
@@ -347,27 +489,27 @@ function getFilteredPartners() {
         ];
 
         const matchesSearch =
-            !keyword ||
-            searchableValues.some(value =>
-                String(value || "").toLowerCase().includes(keyword)
+            !keyword
+            || searchableValues.some(value =>
+                String(value || "")
+                    .toLowerCase()
+                    .includes(keyword)
             );
 
         const matchesStatus =
-            status === "all" ||
-            (status === "active" && partner.active === true) ||
-            (status === "inactive" && partner.active === false);
+            status === "all"
+            || (status === "active" && partner.active === true)
+            || (status === "inactive" && partner.active === false);
 
         return matchesTab && matchesSearch && matchesStatus;
     });
 }
 
-
-/* ========================================
+/* ================================
    RENDER
-======================================== */
+================================ */
 
 function renderPartners() {
-
     const filteredPartners = getFilteredPartners();
 
     const total = filteredPartners.length;
@@ -384,8 +526,7 @@ function renderPartners() {
         startIndex + PAGE_SIZE
     );
 
-    if (visiblePartners.length === 0) {
-
+    if (!visiblePartners.length) {
         elements.tableBody.innerHTML = `
             <tr>
                 <td colspan="6" class="table-empty">
@@ -393,9 +534,7 @@ function renderPartners() {
                 </td>
             </tr>
         `;
-
     } else {
-
         elements.tableBody.innerHTML = visiblePartners
             .map(renderPartnerRow)
             .join("");
@@ -408,34 +547,38 @@ function renderPartners() {
         `Showing ${start}-${end} of ${total} partners`;
 
     elements.currentPage.textContent =
-        totalPages === 0 ? "0" : `${currentPage + 1} / ${totalPages}`;
+        totalPages === 0
+            ? "0"
+            : `${currentPage + 1} / ${totalPages}`;
 
-    elements.previousPage.disabled = currentPage === 0;
+    elements.previousPage.disabled =
+        currentPage === 0;
 
     elements.nextPage.disabled =
-        totalPages === 0 || currentPage >= totalPages - 1;
+        totalPages === 0
+        || currentPage >= totalPages - 1;
 }
 
-
 function renderPartnerRow(partner) {
-
     const typeLabel =
-        partner.partnerType === "supplier" ? "Supplier" : "Customer";
+        partner.partnerType === "supplier"
+            ? "Supplier"
+            : "Customer";
+
+    const canManage = canManageType(partner.partnerType);
 
     const isActive = partner.active === true;
 
-    const statusLabel = isActive ? "Active" : "Inactive";
+    const statusAction =
+        isActive ? "deactivate" : "activate";
 
-    const statusAction = isActive ? "deactivate" : "activate";
-
-    const statusActionLabel = isActive ? "Deactivate" : "Activate";
+    const statusActionLabel =
+        isActive ? "Deactivate" : "Activate";
 
     return `
         <tr>
-
             <td>
                 <div class="partner-name-cell">
-
                     <div class="partner-avatar">
                         ${escapeHTML(getInitial(partner.partnerName))}
                     </div>
@@ -444,7 +587,6 @@ function renderPartnerRow(partner) {
                         <strong>${escapeHTML(partner.partnerName)}</strong>
                         <span>${escapeHTML(partner.partnerCode || "—")}</span>
                     </div>
-
                 </div>
             </td>
 
@@ -455,56 +597,55 @@ function renderPartnerRow(partner) {
             </td>
 
             <td>${escapeHTML(partner.phone || "—")}</td>
-
             <td>${escapeHTML(partner.email || "—")}</td>
 
             <td>
                 <span class="status-badge ${isActive ? "active" : "inactive"}">
-                    ${statusLabel}
+                    ${isActive ? "Active" : "Inactive"}
                 </span>
             </td>
 
             <td>
                 <div class="action-buttons">
-
-                    <button type="button"
-                            class="table-action"
-                            data-action="view"
-                            data-type="${partner.partnerType}"
-                            data-id="${partner.id}">
+                    <button
+                        type="button"
+                        class="table-action"
+                        data-action="view"
+                        data-type="${partner.partnerType}"
+                        data-id="${partner.id}">
                         View
                     </button>
 
-                    <button type="button"
+                    ${canManage ? `
+                        <button
+                            type="button"
                             class="table-action edit"
                             data-action="edit"
                             data-type="${partner.partnerType}"
                             data-id="${partner.id}">
-                        Edit
-                    </button>
+                            Edit
+                        </button>
 
-                    <button type="button"
+                        <button
+                            type="button"
                             class="table-action"
                             data-action="${statusAction}"
                             data-type="${partner.partnerType}"
                             data-id="${partner.id}">
-                        ${statusActionLabel}
-                    </button>
-
+                            ${statusActionLabel}
+                        </button>
+                    ` : ""}
                 </div>
             </td>
-
         </tr>
     `;
 }
 
-
-/* ========================================
+/* ================================
    TABLE ACTIONS
-======================================== */
+================================ */
 
 function handleTableAction(event) {
-
     const button = event.target.closest("[data-action]");
 
     if (!button) return;
@@ -513,9 +654,11 @@ function handleTableAction(event) {
     const id = Number(button.dataset.id);
     const action = button.dataset.action;
 
+    if (!canViewType(type)) return;
+
     const partner = partners.find(item =>
-        item.partnerType === type &&
-        Number(item.id) === id
+        item.partnerType === type
+        && Number(item.id) === id
     );
 
     if (!partner) {
@@ -525,6 +668,13 @@ function handleTableAction(event) {
 
     if (action === "view") {
         openDetailsModal(partner);
+        return;
+    }
+
+    if (!canManageType(type)) {
+        showPageMessage(
+            "You do not have permission to modify this partner."
+        );
         return;
     }
 
@@ -538,21 +688,19 @@ function handleTableAction(event) {
     }
 }
 
-
-/* ========================================
-   ACTIVE / INACTIVE
-======================================== */
+/* ================================
+   STATUS
+================================ */
 
 async function changePartnerStatus(partner, action, button) {
+    if (isChangingStatus || !canManageType(partner.partnerType)) {
+        return;
+    }
 
-    if (isChangingStatus) return;
-
-    const isActivating = action === "activate";
-
-    const actionText = isActivating ? "activate" : "deactivate";
+    const activating = action === "activate";
 
     const confirmed = window.confirm(
-        `Are you sure you want to ${actionText} "${partner.partnerName}"?`
+        `Are you sure you want to ${action} "${partner.partnerName}"?`
     );
 
     if (!confirmed) return;
@@ -566,7 +714,6 @@ async function changePartnerStatus(partner, action, button) {
     button.textContent = "Updating...";
 
     try {
-
         await apiRequest(endpoint, {
             method: "PATCH"
         });
@@ -574,26 +721,32 @@ async function changePartnerStatus(partner, action, button) {
         await reloadPartners();
 
         showPageMessage(
-            `${partner.partnerType === "supplier" ? "Supplier" : "Customer"} ${isActivating ? "activated" : "deactivated"} successfully.`
+            `${capitalize(partner.partnerType)} ${activating ? "activated" : "deactivated"} successfully.`
         );
 
     } catch (error) {
-
         showPageMessage(error.message);
 
     } finally {
-
         isChangingStatus = false;
-
     }
 }
 
-
-/* ========================================
-   ADD / EDIT MODAL
-======================================== */
+/* ================================
+   ADD / EDIT
+================================ */
 
 function openPartnerModal(partner = null) {
+    const type = partner
+        ? partner.partnerType
+        : elements.partnerType.value;
+
+    if (!canManageType(type)) {
+        showPageMessage(
+            "You do not have permission to manage this partner."
+        );
+        return;
+    }
 
     editingPartner = partner;
 
@@ -605,22 +758,22 @@ function openPartnerModal(partner = null) {
     elements.modal.hidden = false;
 
     if (partner) {
-
         elements.modalTitle.textContent = "Edit Partner";
 
         elements.modalDescription.textContent =
             "Update the business partner information.";
 
         elements.partnerType.value = partner.partnerType;
-        elements.partnerName.value = partner.partnerName || "";
+        elements.partnerType.disabled = true;
+
+        elements.partnerName.value =
+            partner.partnerName || "";
+
         elements.phone.value = partner.phone || "";
         elements.email.value = partner.email || "";
         elements.address.value = partner.address || "";
 
-        elements.partnerType.disabled = true;
-
     } else {
-
         elements.modalTitle.textContent = "Add Partner";
 
         elements.modalDescription.textContent =
@@ -629,19 +782,18 @@ function openPartnerModal(partner = null) {
         elements.partnerType.disabled = false;
 
         elements.partnerType.value =
-            activeTab === "all" ? "supplier" : activeTab;
+            activeTab === "all"
+                ? (canManageSuppliers ? "supplier" : "customer")
+                : activeTab;
     }
 
-    elements.saveButton.textContent = partner
-        ? "Update Partner"
-        : "Save Partner";
+    elements.saveButton.textContent =
+        partner ? "Update Partner" : "Save Partner";
 
     elements.partnerName.focus();
 }
 
-
 function closePartnerModal() {
-
     if (isSaving) return;
 
     elements.modal.hidden = true;
@@ -655,13 +807,11 @@ function closePartnerModal() {
     editingPartner = null;
 }
 
-
-/* ========================================
-   SAVE PARTNER
-======================================== */
+/* ================================
+   SAVE
+================================ */
 
 async function savePartner(event) {
-
     event.preventDefault();
 
     if (isSaving) return;
@@ -669,6 +819,13 @@ async function savePartner(event) {
     const type = editingPartner
         ? editingPartner.partnerType
         : elements.partnerType.value;
+
+    if (!canManageType(type)) {
+        showFormMessage(
+            "You do not have permission to manage this partner."
+        );
+        return;
+    }
 
     const name = elements.partnerName.value.trim();
     const phone = elements.phone.value.trim();
@@ -681,20 +838,25 @@ async function savePartner(event) {
     }
 
     if (name.length > 150) {
-        showFormMessage(
-            `${capitalize(type)} name cannot exceed 150 characters.`
-        );
+        showFormMessage("Partner name cannot exceed 150 characters.");
         return;
     }
 
-    if (phone.length > 30 || email.length > 150 || address.length > 500) {
+    if (
+        phone.length > 30
+        || email.length > 150
+        || address.length > 500
+    ) {
         showFormMessage(
             "Please check the maximum length of your contact information."
         );
         return;
     }
 
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (
+        email
+        && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
         showFormMessage("Please enter a valid email address.");
         return;
     }
@@ -724,12 +886,10 @@ async function savePartner(event) {
     const wasEditing = Boolean(editingPartner);
 
     isSaving = true;
-
     elements.saveButton.disabled = true;
     elements.saveButton.textContent = "Saving...";
 
     try {
-
         await apiRequest(requestUrl, {
             method: wasEditing ? "PUT" : "POST",
             body: JSON.stringify(payload)
@@ -737,7 +897,6 @@ async function savePartner(event) {
 
         elements.modal.hidden = true;
         elements.form.reset();
-
         elements.partnerType.disabled = false;
         editingPartner = null;
 
@@ -750,32 +909,33 @@ async function savePartner(event) {
         );
 
     } catch (error) {
-
         showFormMessage(error.message);
 
     } finally {
-
         isSaving = false;
         elements.saveButton.disabled = false;
 
         elements.saveButton.textContent =
-            editingPartner ? "Update Partner" : "Save Partner";
+            editingPartner
+                ? "Update Partner"
+                : "Save Partner";
     }
 }
 
-
-/* ========================================
-   DETAILS MODAL
-======================================== */
+/* ================================
+   DETAILS
+================================ */
 
 function openDetailsModal(partner) {
-
     selectedPartner = partner;
 
-    const isSupplier = partner.partnerType === "supplier";
+    const typeLabel =
+        partner.partnerType === "supplier"
+            ? "Supplier"
+            : "Customer";
 
-    const typeLabel = isSupplier ? "Supplier" : "Customer";
-    const statusLabel = partner.active ? "Active" : "Inactive";
+    const statusLabel =
+        partner.active ? "Active" : "Inactive";
 
     document.getElementById("details-name").textContent =
         partner.partnerName || "Partner Details";
@@ -789,15 +949,17 @@ function openDetailsModal(partner) {
     document.getElementById("details-company-name").textContent =
         partner.partnerName || "—";
 
-    const typeElement = document.getElementById("details-type");
+    const typeElement =
+        document.getElementById("details-type");
 
     typeElement.textContent = typeLabel;
-    typeElement.className = `type-badge ${partner.partnerType}`;
+    typeElement.className =
+        `type-badge ${partner.partnerType}`;
 
-    const statusElement = document.getElementById("details-status");
+    const statusElement =
+        document.getElementById("details-status");
 
     statusElement.textContent = statusLabel;
-
     statusElement.className =
         `status-badge ${partner.active ? "active" : "inactive"}`;
 
@@ -822,23 +984,22 @@ function openDetailsModal(partner) {
     document.getElementById("details-created-date").textContent =
         formatDateTime(partner.createdAt);
 
+    elements.editFromDetails.hidden =
+        !canManageType(partner.partnerType);
+
     elements.detailsModal.hidden = false;
 }
 
-
 function closeDetailsModal() {
-
     elements.detailsModal.hidden = true;
     selectedPartner = null;
 }
 
-
-/* ========================================
+/* ================================
    RELOAD
-======================================== */
+================================ */
 
 async function reloadPartners() {
-
     const results = await Promise.all([
         loadSuppliers(),
         loadCustomers()
@@ -854,27 +1015,24 @@ async function reloadPartners() {
     renderPartners();
 }
 
-
-/* ========================================
+/* ================================
    HELPERS
-======================================== */
+================================ */
 
 function getInitial(value) {
-
     const name = String(value || "").trim();
 
-    return name ? name.charAt(0).toUpperCase() : "P";
+    return name
+        ? name.charAt(0).toUpperCase()
+        : "P";
 }
-
 
 function capitalize(value) {
-
-    return value.charAt(0).toUpperCase() + value.slice(1);
+    return value.charAt(0).toUpperCase()
+        + value.slice(1);
 }
 
-
 function formatDateTime(value) {
-
     if (!value) return "—";
 
     const date = new Date(value);
@@ -892,9 +1050,7 @@ function formatDateTime(value) {
     });
 }
 
-
 function escapeHTML(value) {
-
     return String(value ?? "").replace(
         /[&<>"']/g,
         character => ({
@@ -907,16 +1063,12 @@ function escapeHTML(value) {
     );
 }
 
-
 function showPageMessage(message) {
-
     elements.pageMessage.textContent = message;
     elements.pageMessage.classList.add("show");
 }
 
-
 function showFormMessage(message) {
-
     elements.formMessage.textContent = message;
     elements.formMessage.classList.add("show");
 }

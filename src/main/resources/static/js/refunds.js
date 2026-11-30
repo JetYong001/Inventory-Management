@@ -39,6 +39,46 @@ document.addEventListener("DOMContentLoaded", () => {
         detailsModal: $("details-modal")
     };
 
+    function getUser() {
+        const raw = localStorage.getItem("user")
+            || sessionStorage.getItem("user");
+
+        if (!raw) return null;
+
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+
+    function normalizeRole(value) {
+        return String(value || "")
+            .replace(/^ROLE_/i, "")
+            .trim()
+            .toUpperCase();
+    }
+
+    const user = getUser();
+    const role = normalizeRole(user?.role);
+
+    const isAdmin = role === "ADMIN";
+    const canCustomerRefund =
+        isAdmin || role === "SALES_STAFF";
+    const canSupplierRefund =
+        isAdmin || role === "PURCHASE_STAFF";
+
+    const allowedTypes = [];
+
+    if (canCustomerRefund) allowedTypes.push("CUSTOMER");
+    if (canSupplierRefund) allowedTypes.push("SUPPLIER");
+
+    state.activeTab = isAdmin
+        ? "ALL"
+        : canCustomerRefund
+            ? "CUSTOMER"
+            : "SUPPLIER";
+
     const money = value => new Intl.NumberFormat("en-MY", {
         style: "currency",
         currency: "MYR",
@@ -46,28 +86,47 @@ document.addEventListener("DOMContentLoaded", () => {
     }).format(Number(value || 0));
 
     const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
     })[char]);
 
     const text = value => String(value ?? "").trim() || "-";
 
     function today() {
         const d = new Date();
+
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     }
 
     function formatDate(value) {
         if (!value) return "-";
-        const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
-        return Number.isNaN(d.getTime()) ? "-" : d.toLocaleDateString("en-MY", {
-            day: "2-digit", month: "short", year: "numeric"
-        });
+
+        const d = new Date(
+            /^\d{4}-\d{2}-\d{2}$/.test(value)
+                ? `${value}T00:00:00`
+                : value
+        );
+
+        return Number.isNaN(d.getTime())
+            ? "-"
+            : d.toLocaleDateString("en-MY", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric"
+            });
     }
 
     function formatDateTime(value) {
         if (!value) return "-";
+
         const d = new Date(value);
-        return Number.isNaN(d.getTime()) ? "-" : d.toLocaleString("en-MY");
+
+        return Number.isNaN(d.getTime())
+            ? "-"
+            : d.toLocaleString("en-MY");
     }
 
     function methodName(value) {
@@ -84,6 +143,9 @@ document.addEventListener("DOMContentLoaded", () => {
             ...options,
             headers: {
                 Accept: "application/json",
+                ...(options.body ? {
+                    "Content-Type": "application/json"
+                } : {}),
                 ...(options.headers || {})
             }
         });
@@ -95,12 +157,20 @@ document.addEventListener("DOMContentLoaded", () => {
             try {
                 data = JSON.parse(body);
             } catch {
-                throw new Error("Invalid server response.");
+                data = body;
             }
         }
 
         if (!response.ok) {
-            throw new Error(data?.message || data?.error || `Request failed (${response.status})`);
+            const message =
+                typeof data === "string"
+                    ? data
+                    : data?.message
+                    || data?.error
+                    || data?.detail
+                    || `Request failed (${response.status})`;
+
+            throw new Error(message);
         }
 
         return data;
@@ -111,12 +181,14 @@ document.addEventListener("DOMContentLoaded", () => {
         if (Array.isArray(data?.content)) return data.content;
         if (Array.isArray(data?.data)) return data.data;
         if (Array.isArray(data?.items)) return data.items;
+
         return [];
     }
 
     function showPageMessage(message, type = "error") {
         el.pageMessage.textContent = message;
-        el.pageMessage.className = `page-message show ${type}`;
+        el.pageMessage.className =
+            `page-message show ${type}`;
     }
 
     function clearPageMessage() {
@@ -135,33 +207,136 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function accountName(refund) {
-        return refund.type === "CUSTOMER" ? refund.customerName : refund.supplierName;
+        return refund.type === "CUSTOMER"
+            ? refund.customerName
+            : refund.supplierName;
+    }
+
+    function configurePermissions() {
+        if (!user || !role || allowedTypes.length === 0) {
+            $("add-refund-button").hidden = true;
+            el.tableBody.innerHTML = `
+                <tr>
+                    <td colspan="8" class="table-empty">
+                        You do not have permission to view refunds.
+                    </td>
+                </tr>
+            `;
+
+            showPageMessage(
+                "You do not have permission to access this page."
+            );
+
+            return false;
+        }
+
+        const customerOption = el.type.querySelector(
+            'option[value="CUSTOMER"]'
+        );
+
+        const supplierOption = el.type.querySelector(
+            'option[value="SUPPLIER"]'
+        );
+
+        if (customerOption) {
+            customerOption.hidden = !canCustomerRefund;
+            customerOption.disabled = !canCustomerRefund;
+        }
+
+        if (supplierOption) {
+            supplierOption.hidden = !canSupplierRefund;
+            supplierOption.disabled = !canSupplierRefund;
+        }
+
+        document.querySelectorAll(".refund-tab").forEach(button => {
+            const type = button.dataset.type;
+
+            const allowed =
+                type === "ALL"
+                    ? isAdmin
+                    : type === "CUSTOMER"
+                        ? canCustomerRefund
+                        : type === "SUPPLIER"
+                            ? canSupplierRefund
+                            : false;
+
+            button.hidden = !allowed;
+            button.style.display = allowed ? "" : "none";
+
+            button.classList.toggle(
+                "active",
+                type === state.activeTab
+            );
+        });
+
+        el.type.value = canCustomerRefund
+            ? "CUSTOMER"
+            : "SUPPLIER";
+
+        return true;
     }
 
     function renderSummary() {
-        const customers = state.refunds.filter(x => x.type === "CUSTOMER");
-        const suppliers = state.refunds.filter(x => x.type === "SUPPLIER");
+        const customers = state.refunds.filter(
+            x => x.type === "CUSTOMER"
+        );
 
-        const customerTotal = customers.reduce((sum, x) => sum + Number(x.amount || 0), 0);
-        const supplierTotal = suppliers.reduce((sum, x) => sum + Number(x.amount || 0), 0);
+        const suppliers = state.refunds.filter(
+            x => x.type === "SUPPLIER"
+        );
 
-        $("summary-total-refunds").textContent = state.refunds.length;
-        $("summary-customer-refunds").textContent = money(customerTotal);
-        $("summary-supplier-refunds").textContent = money(supplierTotal);
-        $("summary-total-amount").textContent = money(customerTotal + supplierTotal);
+        const customerTotal = customers.reduce(
+            (sum, x) => sum + Number(x.amount || 0),
+            0
+        );
 
-        $("all-count").textContent = state.refunds.length;
-        $("customer-count").textContent = customers.length;
-        $("supplier-count").textContent = suppliers.length;
+        const supplierTotal = suppliers.reduce(
+            (sum, x) => sum + Number(x.amount || 0),
+            0
+        );
+
+        $("summary-total-refunds").textContent =
+            state.refunds.length;
+
+        $("summary-customer-refunds").textContent =
+            money(customerTotal);
+
+        $("summary-supplier-refunds").textContent =
+            money(supplierTotal);
+
+        $("summary-total-amount").textContent =
+            money(customerTotal + supplierTotal);
+
+        $("all-count").textContent =
+            state.refunds.length;
+
+        $("customer-count").textContent =
+            customers.length;
+
+        $("supplier-count").textContent =
+            suppliers.length;
     }
 
     function filteredRefunds() {
-        const keyword = el.search.value.trim().toLowerCase();
+        const keyword =
+            el.search.value.trim().toLowerCase();
+
         const method = el.methodFilter.value;
 
         return state.refunds.filter(item => {
-            if (state.activeTab !== "ALL" && item.type !== state.activeTab) return false;
-            if (method !== "ALL" && item.paymentMethod !== method) return false;
+            if (
+                state.activeTab !== "ALL"
+                && item.type !== state.activeTab
+            ) {
+                return false;
+            }
+
+            if (
+                method !== "ALL"
+                && item.paymentMethod !== method
+            ) {
+                return false;
+            }
 
             if (!keyword) return true;
 
@@ -173,72 +348,124 @@ document.addEventListener("DOMContentLoaded", () => {
                 item.type
             ];
 
-            return values.some(value => String(value || "").toLowerCase().includes(keyword));
+            return values.some(value =>
+                String(value || "")
+                    .toLowerCase()
+                    .includes(keyword)
+            );
         });
     }
 
     function renderTable() {
         const records = filteredRefunds();
-        const pages = Math.max(1, Math.ceil(records.length / state.pageSize));
 
-        state.currentPage = Math.min(state.currentPage, pages);
+        const pages = Math.max(
+            1,
+            Math.ceil(records.length / state.pageSize)
+        );
 
-        const start = (state.currentPage - 1) * state.pageSize;
-        const rows = records.slice(start, start + state.pageSize);
+        state.currentPage = Math.min(
+            state.currentPage,
+            pages
+        );
+
+        const start =
+            (state.currentPage - 1) * state.pageSize;
+
+        const rows = records.slice(
+            start,
+            start + state.pageSize
+        );
 
         if (!rows.length) {
-            el.tableBody.innerHTML = `<tr><td colspan="8" class="table-empty">No refund records found.</td></tr>`;
+            el.tableBody.innerHTML = `
+                <tr>
+                    <td colspan="8" class="table-empty">
+                        No refund records found.
+                    </td>
+                </tr>
+            `;
         } else {
             el.tableBody.innerHTML = rows.map(item => {
                 const customer = item.type === "CUSTOMER";
+
                 return `
                     <tr>
                         <td>
                             <div class="refund-number">
-                                <strong>${escapeHTML(text(item.refundNumber))}</strong>
-                                <small>ID: ${escapeHTML(text(item.id))}</small>
+                                <strong>
+                                    ${escapeHTML(text(item.refundNumber))}
+                                </strong>
+                                <small>
+                                    ID: ${escapeHTML(text(item.id))}
+                                </small>
                             </div>
                         </td>
-                        <td><span class="type-badge ${customer ? "customer" : "supplier"}">${customer ? "Customer" : "Supplier"}</span></td>
-                        <td><strong>${escapeHTML(text(accountName(item)))}</strong></td>
+
+                        <td>
+                            <span class="type-badge ${customer ? "customer" : "supplier"}">
+                                ${customer ? "Customer" : "Supplier"}
+                            </span>
+                        </td>
+
+                        <td>
+                            <strong>
+                                ${escapeHTML(text(accountName(item)))}
+                            </strong>
+                        </td>
+
                         <td>${escapeHTML(formatDate(item.refundDate))}</td>
                         <td>${escapeHTML(methodName(item.paymentMethod))}</td>
                         <td>${escapeHTML(text(item.referenceNumber))}</td>
                         <td class="amount-cell">${money(item.amount)}</td>
+
                         <td>
-                            <button class="table-action" type="button"
-                                data-view-refund="${escapeHTML(item.type)}:${escapeHTML(item.id)}">View</button>
+                            <button
+                                class="table-action"
+                                type="button"
+                                data-view-refund="${escapeHTML(item.type)}:${escapeHTML(item.id)}">
+                                View
+                            </button>
                         </td>
-                    </tr>`;
+                    </tr>
+                `;
             }).join("");
         }
 
         $("pagination-info").textContent =
             `Showing ${records.length ? start + 1 : 0}-${Math.min(start + state.pageSize, records.length)} of ${records.length} refunds`;
 
-        $("current-page").textContent = `${state.currentPage} / ${pages}`;
-        $("previous-page").disabled = state.currentPage <= 1;
-        $("next-page").disabled = state.currentPage >= pages;
+        $("current-page").textContent =
+            `${state.currentPage} / ${pages}`;
+
+        $("previous-page").disabled =
+            state.currentPage <= 1;
+
+        $("next-page").disabled =
+            state.currentPage >= pages;
     }
 
     async function loadHistory(accounts, type) {
-        const results = await Promise.allSettled(accounts.map(async account => {
-            const endpoint = type === "CUSTOMER"
-                ? `/api/customer-refunds/customer/${account.id}`
-                : `/api/supplier-credits/refunds/${account.id}`;
+        const results = await Promise.allSettled(
+            accounts.map(async account => {
+                const endpoint = type === "CUSTOMER"
+                    ? `/api/customer-refunds/customer/${account.id}`
+                    : `/api/supplier-credits/refunds/${account.id}`;
 
-            return array(await api(endpoint)).map(item => ({
-                ...item,
-                type
-            }));
-        }));
+                return array(await api(endpoint)).map(item => ({
+                    ...item,
+                    type
+                }));
+            })
+        );
 
         const records = [];
         let failed = 0;
 
         results.forEach(result => {
-            if (result.status === "fulfilled") records.push(...result.value);
-            else {
+            if (result.status === "fulfilled") {
+                records.push(...result.value);
+            } else {
                 failed++;
                 console.error(result.reason);
             }
@@ -249,51 +476,118 @@ document.addEventListener("DOMContentLoaded", () => {
 
     async function loadAll() {
         clearPageMessage();
-        el.tableBody.innerHTML = `<tr><td colspan="8" class="table-empty">Loading refunds...</td></tr>`;
+
+        el.tableBody.innerHTML = `
+            <tr>
+                <td colspan="8" class="table-empty">
+                    Loading refunds...
+                </td>
+            </tr>
+        `;
 
         try {
-            const [customers, suppliers] = await Promise.all([
-                api("/api/customers"),
-                api("/api/suppliers")
-            ]);
+            if (!configurePermissions()) return;
 
-            state.customers = array(customers);
-            state.suppliers = array(suppliers);
+            const requests = [];
 
-            const [customerResult, supplierResult] = await Promise.all([
-                loadHistory(state.customers, "CUSTOMER"),
-                loadHistory(state.suppliers, "SUPPLIER")
-            ]);
+            if (canCustomerRefund) {
+                requests.push(
+                    api("/api/customers").then(async result => {
+                        state.customers = array(result);
 
-            state.refunds = [
-                ...customerResult.records,
-                ...supplierResult.records
-            ].sort((a, b) => new Date(b.createdAt || b.refundDate || 0) - new Date(a.createdAt || a.refundDate || 0));
+                        const history = await loadHistory(
+                            state.customers,
+                            "CUSTOMER"
+                        );
+
+                        return {
+                            type: "CUSTOMER",
+                            ...history
+                        };
+                    })
+                );
+            } else {
+                state.customers = [];
+            }
+
+            if (canSupplierRefund) {
+                requests.push(
+                    api("/api/suppliers").then(async result => {
+                        state.suppliers = array(result);
+
+                        const history = await loadHistory(
+                            state.suppliers,
+                            "SUPPLIER"
+                        );
+
+                        return {
+                            type: "SUPPLIER",
+                            ...history
+                        };
+                    })
+                );
+            } else {
+                state.suppliers = [];
+            }
+
+            const results = await Promise.all(requests);
+
+            state.refunds = results
+                .flatMap(result => result.records)
+                .sort((a, b) =>
+                        new Date(
+                            b.createdAt || b.refundDate || 0
+                        ) - new Date(
+                            a.createdAt || a.refundDate || 0
+                        )
+                );
 
             renderSummary();
             renderTable();
 
-            const failed = customerResult.failed + supplierResult.failed;
+            const failed = results.reduce(
+                (sum, result) => sum + result.failed,
+                0
+            );
+
             if (failed) {
-                showPageMessage(`${failed} account refund histories could not be loaded. Other records are displayed.`);
+                showPageMessage(
+                    `${failed} account refund histories could not be loaded. Other records are displayed.`
+                );
             }
+
         } catch (error) {
             console.error(error);
-            el.tableBody.innerHTML = `<tr><td colspan="8" class="table-empty">Unable to load refund records.</td></tr>`;
+
+            el.tableBody.innerHTML = `
+                <tr>
+                    <td colspan="8" class="table-empty">
+                        Unable to load refund records.
+                    </td>
+                </tr>
+            `;
+
             showPageMessage(error.message);
         }
     }
 
     function currentAccounts() {
-        return el.type.value === "CUSTOMER" ? state.customers : state.suppliers;
+        return el.type.value === "CUSTOMER"
+            ? state.customers
+            : state.suppliers;
     }
 
     function accountFields(account) {
         const customer = el.type.value === "CUSTOMER";
+
         return {
             id: account.id,
-            code: customer ? account.customerCode : account.supplierCode,
-            name: customer ? account.customerName : account.supplierName
+            code: customer
+                ? account.customerCode
+                : account.supplierCode,
+            name: customer
+                ? account.customerName
+                : account.supplierName
         };
     }
 
@@ -312,7 +606,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderAccountSearch() {
-        const keyword = el.accountSearch.value.trim().toLowerCase();
+        const keyword =
+            el.accountSearch.value.trim().toLowerCase();
+
         const accounts = currentAccounts();
 
         resetSelectedAccount();
@@ -320,25 +616,48 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!keyword) return;
 
         const matches = accounts
-            .map(account => ({ account, fields: accountFields(account) }))
+            .map(account => ({
+                account,
+                fields: accountFields(account)
+            }))
             .filter(item => {
-                const code = String(item.fields.code || "").toLowerCase();
-                const name = String(item.fields.name || "").toLowerCase();
-                return code.includes(keyword) || name.includes(keyword);
+                const code = String(
+                    item.fields.code || ""
+                ).toLowerCase();
+
+                const name = String(
+                    item.fields.name || ""
+                ).toLowerCase();
+
+                return code.includes(keyword)
+                    || name.includes(keyword);
             })
             .slice(0, 10);
 
         if (!matches.length) {
-            el.accountResults.innerHTML = `<div class="account-no-results">No matching accounts found.</div>`;
+            el.accountResults.innerHTML = `
+                <div class="account-no-results">
+                    No matching accounts found.
+                </div>
+            `;
+
             el.accountResults.hidden = false;
             return;
         }
 
         el.accountResults.innerHTML = matches.map(item => `
-            <button type="button" class="account-option"
+            <button
+                type="button"
+                class="account-option"
                 data-account-id="${escapeHTML(item.fields.id)}">
-                <strong>${escapeHTML(text(item.fields.name))}</strong>
-                <span>${escapeHTML(text(item.fields.code))}</span>
+
+                <strong>
+                    ${escapeHTML(text(item.fields.name))}
+                </strong>
+
+                <span>
+                    ${escapeHTML(text(item.fields.code))}
+                </span>
             </button>
         `).join("");
 
@@ -346,22 +665,29 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function selectAccount(accountId) {
-        const account = currentAccounts().find(item => String(item.id) === String(accountId));
+        const account = currentAccounts().find(
+            item => String(item.id) === String(accountId)
+        );
+
         if (!account) return;
 
         const fields = accountFields(account);
 
         state.selectedAccount = account;
         state.selectedBalance = 0;
+
         const requestId = ++state.balanceRequestId;
 
-        el.accountSearch.value = `${fields.code || ""} - ${fields.name || ""}`;
+        el.accountSearch.value =
+            `${fields.code || ""} - ${fields.name || ""}`;
+
         el.accountResults.hidden = true;
         el.balanceCard.hidden = false;
         el.balance.textContent = "Loading...";
         el.amount.value = "";
         el.amount.disabled = true;
         el.submit.disabled = true;
+
         clearFormMessage();
 
         const endpoint = el.type.value === "CUSTOMER"
@@ -370,26 +696,45 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
             const result = await api(endpoint);
+
             if (requestId !== state.balanceRequestId) return;
 
-            state.selectedBalance = Number(result?.availableCreditBalance || 0);
-            el.balance.textContent = money(state.selectedBalance);
-            el.amount.disabled = state.selectedBalance <= 0;
-            el.submit.disabled = state.selectedBalance <= 0;
+            state.selectedBalance = Number(
+                result?.availableCreditBalance || 0
+            );
+
+            el.balance.textContent =
+                money(state.selectedBalance);
+
+            el.amount.disabled =
+                state.selectedBalance <= 0;
+
+            el.submit.disabled =
+                state.selectedBalance <= 0;
 
             if (state.selectedBalance <= 0) {
-                showFormMessage("This account has no available credit to refund.");
+                showFormMessage(
+                    "This account has no available credit to refund."
+                );
             }
+
         } catch (error) {
             if (requestId !== state.balanceRequestId) return;
+
             el.balance.textContent = "Unavailable";
             showFormMessage(error.message);
         }
     }
 
     function openCreateModal() {
+        if (!canCustomerRefund && !canSupplierRefund) return;
+
         clearFormMessage();
-        el.type.value = "CUSTOMER";
+
+        el.type.value = canCustomerRefund
+            ? "CUSTOMER"
+            : "SUPPLIER";
+
         el.accountSearch.value = "";
         el.amount.value = "";
         el.date.value = today();
@@ -411,17 +756,45 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function updateAccountType() {
+        const type = el.type.value;
+
+        if (
+            (type === "CUSTOMER" && !canCustomerRefund)
+            || (type === "SUPPLIER" && !canSupplierRefund)
+        ) {
+            el.type.value = canCustomerRefund
+                ? "CUSTOMER"
+                : "SUPPLIER";
+        }
+
         resetSelectedAccount();
+
         el.accountSearch.value = "";
-        el.accountLabel.textContent = el.type.value === "CUSTOMER" ? "Customer *" : "Supplier *";
-        el.accountSearch.placeholder = el.type.value === "CUSTOMER"
-            ? "Search customer code or name..."
-            : "Search supplier code or name...";
+
+        el.accountLabel.textContent =
+            el.type.value === "CUSTOMER"
+                ? "Customer *"
+                : "Supplier *";
+
+        el.accountSearch.placeholder =
+            el.type.value === "CUSTOMER"
+                ? "Search customer code or name..."
+                : "Search supplier code or name...";
+
         el.accountResults.innerHTML = "";
         el.accountResults.hidden = true;
     }
 
     function validateForm() {
+        const type = el.type.value;
+
+        if (
+            (type === "CUSTOMER" && !canCustomerRefund)
+            || (type === "SUPPLIER" && !canSupplierRefund)
+        ) {
+            return "You do not have permission to create this refund type.";
+        }
+
         if (!state.selectedAccount) {
             return "Please search and select a customer or supplier.";
         }
@@ -444,18 +817,22 @@ document.addEventListener("DOMContentLoaded", () => {
             return "Please select a valid refund date.";
         }
 
-        if (!el.method.value) return "Please select a payment method.";
+        if (!el.method.value) {
+            return "Please select a payment method.";
+        }
 
         return null;
     }
 
     async function submitRefund(event) {
         event.preventDefault();
+
         if (state.submitting) return;
 
         clearFormMessage();
 
         const validation = validateForm();
+
         if (validation) {
             showFormMessage(validation);
             return;
@@ -472,12 +849,26 @@ document.addEventListener("DOMContentLoaded", () => {
             remarks: el.remarks.value.trim()
         };
 
-        if (type === "CUSTOMER") payload.customerId = accountId;
-        else payload.supplierId = accountId;
+        let endpoint;
 
-        const endpoint = type === "CUSTOMER"
-            ? "/api/customer-refunds"
-            : "/api/supplier-credits/refund";
+        if (type === "CUSTOMER") {
+            if (!canCustomerRefund) {
+                showFormMessage("Customer refund is not permitted.");
+                return;
+            }
+
+            payload.customerId = accountId;
+            endpoint = "/api/customer-refunds";
+
+        } else {
+            if (!canSupplierRefund) {
+                showFormMessage("Supplier refund is not permitted.");
+                return;
+            }
+
+            payload.supplierId = accountId;
+            endpoint = "/api/supplier-credits/refund";
+        }
 
         state.submitting = true;
         el.submit.disabled = true;
@@ -487,36 +878,65 @@ document.addEventListener("DOMContentLoaded", () => {
             await api(endpoint, {
                 method: "POST",
                 headers: {
-                    "Content-Type": "application/json",
-                    "Idempotency-Key": window.crypto?.randomUUID
-                        ? window.crypto.randomUUID()
-                        : `REFUND-${Date.now()}`
+                    "Idempotency-Key":
+                        window.crypto?.randomUUID
+                            ? window.crypto.randomUUID()
+                            : `REFUND-${Date.now()}`
                 },
                 body: JSON.stringify(payload)
             });
 
             closeCreateModal();
+
             await loadAll();
-            showPageMessage("Refund recorded successfully.", "success");
+
+            showPageMessage(
+                "Refund recorded successfully.",
+                "success"
+            );
+
         } catch (error) {
             showFormMessage(error.message);
+
         } finally {
             state.submitting = false;
             el.submit.textContent = "Save Refund";
-            el.submit.disabled = !state.selectedAccount || state.selectedBalance <= 0;
+
+            el.submit.disabled =
+                !state.selectedAccount
+                || state.selectedBalance <= 0;
         }
     }
 
     function openDetails(item) {
-        $("details-refund-number").textContent = text(item.refundNumber);
-        $("details-type").textContent = item.type === "CUSTOMER" ? "Customer Refund" : "Supplier Refund";
-        $("details-account").textContent = text(accountName(item));
-        $("details-date").textContent = formatDate(item.refundDate);
-        $("details-method").textContent = methodName(item.paymentMethod);
-        $("details-amount").textContent = money(item.amount);
-        $("details-reference").textContent = text(item.referenceNumber);
-        $("details-remarks").textContent = text(item.remarks);
-        $("details-created-at").textContent = formatDateTime(item.createdAt);
+        $("details-refund-number").textContent =
+            text(item.refundNumber);
+
+        $("details-type").textContent =
+            item.type === "CUSTOMER"
+                ? "Customer Refund"
+                : "Supplier Refund";
+
+        $("details-account").textContent =
+            text(accountName(item));
+
+        $("details-date").textContent =
+            formatDate(item.refundDate);
+
+        $("details-method").textContent =
+            methodName(item.paymentMethod);
+
+        $("details-amount").textContent =
+            money(item.amount);
+
+        $("details-reference").textContent =
+            text(item.referenceNumber);
+
+        $("details-remarks").textContent =
+            text(item.remarks);
+
+        $("details-created-at").textContent =
+            formatDateTime(item.createdAt);
 
         el.detailsModal.hidden = false;
         document.body.classList.add("modal-open");
@@ -527,11 +947,30 @@ document.addEventListener("DOMContentLoaded", () => {
         document.body.classList.remove("modal-open");
     }
 
-    $("add-refund-button").addEventListener("click", openCreateModal);
-    $("close-refund-modal").addEventListener("click", closeCreateModal);
-    $("cancel-refund-button").addEventListener("click", closeCreateModal);
-    $("close-details-modal").addEventListener("click", closeDetails);
-    $("close-details-button").addEventListener("click", closeDetails);
+    $("add-refund-button").addEventListener(
+        "click",
+        openCreateModal
+    );
+
+    $("close-refund-modal").addEventListener(
+        "click",
+        closeCreateModal
+    );
+
+    $("cancel-refund-button").addEventListener(
+        "click",
+        closeCreateModal
+    );
+
+    $("close-details-modal").addEventListener(
+        "click",
+        closeDetails
+    );
+
+    $("close-details-button").addEventListener(
+        "click",
+        closeDetails
+    );
 
     document.querySelectorAll("[data-close-refund]").forEach(item =>
         item.addEventListener("click", closeCreateModal)
@@ -542,11 +981,17 @@ document.addEventListener("DOMContentLoaded", () => {
     );
 
     el.type.addEventListener("change", updateAccountType);
-    el.accountSearch.addEventListener("input", renderAccountSearch);
+
+    el.accountSearch.addEventListener(
+        "input",
+        renderAccountSearch
+    );
 
     el.accountResults.addEventListener("click", event => {
         const button = event.target.closest("[data-account-id]");
+
         if (!button) return;
+
         selectAccount(button.dataset.accountId);
     });
 
@@ -558,12 +1003,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
     el.amount.addEventListener("input", () => {
         clearFormMessage();
-        if (Number(el.amount.value) > state.selectedBalance) {
-            showFormMessage(`Amount cannot exceed ${money(state.selectedBalance)}.`);
+
+        if (
+            Number(el.amount.value) > state.selectedBalance
+        ) {
+            showFormMessage(
+                `Amount cannot exceed ${money(state.selectedBalance)}.`
+            );
         }
     });
 
-    $("refund-form").addEventListener("submit", submitRefund);
+    $("refund-form").addEventListener(
+        "submit",
+        submitRefund
+    );
 
     el.search.addEventListener("input", () => {
         state.currentPage = 1;
@@ -577,12 +1030,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
     document.querySelectorAll(".refund-tab").forEach(button => {
         button.addEventListener("click", () => {
-            state.activeTab = button.dataset.type;
+            const type = button.dataset.type;
+
+            if (type === "ALL" && !isAdmin) return;
+            if (type === "CUSTOMER" && !canCustomerRefund) return;
+            if (type === "SUPPLIER" && !canSupplierRefund) return;
+
+            state.activeTab = type;
             state.currentPage = 1;
 
-            document.querySelectorAll(".refund-tab").forEach(tab =>
-                tab.classList.toggle("active", tab === button)
-            );
+            document.querySelectorAll(".refund-tab").forEach(tab => {
+                tab.classList.toggle(
+                    "active",
+                    tab.dataset.type === type
+                );
+            });
 
             renderTable();
         });
@@ -596,7 +1058,13 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     $("next-page").addEventListener("click", () => {
-        const pages = Math.max(1, Math.ceil(filteredRefunds().length / state.pageSize));
+        const pages = Math.max(
+            1,
+            Math.ceil(
+                filteredRefunds().length / state.pageSize
+            )
+        );
+
         if (state.currentPage < pages) {
             state.currentPage++;
             renderTable();
@@ -604,12 +1072,18 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     el.tableBody.addEventListener("click", event => {
-        const button = event.target.closest("[data-view-refund]");
+        const button = event.target.closest(
+            "[data-view-refund]"
+        );
+
         if (!button) return;
 
-        const [type, id] = button.dataset.viewRefund.split(":");
+        const [type, id] =
+            button.dataset.viewRefund.split(":");
+
         const item = state.refunds.find(refund =>
-            refund.type === type && String(refund.id) === String(id)
+            refund.type === type
+            && String(refund.id) === String(id)
         );
 
         if (item) openDetails(item);
@@ -619,9 +1093,12 @@ document.addEventListener("DOMContentLoaded", () => {
         if (event.key === "Escape") {
             if (!el.modal.hidden) closeCreateModal();
             if (!el.detailsModal.hidden) closeDetails();
+
             el.accountResults.hidden = true;
         }
     });
 
-    loadAll();
+    if (configurePermissions()) {
+        loadAll();
+    }
 });

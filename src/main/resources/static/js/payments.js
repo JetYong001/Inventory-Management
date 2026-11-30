@@ -1,3 +1,4 @@
+
 "use strict";
 
 (() => {
@@ -9,11 +10,30 @@
         purchaseInvoices: "/api/purchase-invoices"
     };
 
+    const currentUser = getCurrentUser();
+
+    const role = String(currentUser?.role || "")
+        .replace(/^ROLE_/i, "")
+        .toUpperCase();
+
+    const isAdmin = role === "ADMIN";
+    const isSales = role === "SALES_STAFF";
+    const isPurchase = role === "PURCHASE_STAFF";
+
+    const canViewSales = isAdmin || isSales;
+    const canViewPurchase = isAdmin || isPurchase;
+
+    const allowedType = isSales
+        ? "CUSTOMER_RECEIPT"
+        : isPurchase
+            ? "SUPPLIER_PAYMENT"
+            : "ALL";
+
     let payments = [];
     let salesInvoices = [];
     let purchaseInvoices = [];
 
-    let activeType = "ALL";
+    let activeType = allowedType;
     let currentPage = 0;
     let selectedInvoice = null;
     let isSubmitting = false;
@@ -59,8 +79,21 @@
         invoiceOutstanding: $("selected-invoice-outstanding"),
 
         formMessage: $("form-message"),
-        submitButton: $("submit-payment-button")
+        submitButton: $("submit-payment-button"),
+        addButton: $("add-payment-button")
     };
+
+    function getCurrentUser() {
+        try {
+            return JSON.parse(
+                localStorage.getItem("user") ||
+                sessionStorage.getItem("user") ||
+                "null"
+            );
+        } catch {
+            return null;
+        }
+    }
 
     document.addEventListener("DOMContentLoaded", initialize);
 
@@ -163,11 +196,12 @@
 
     function today() {
         const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, "0");
-        const day = String(now.getDate()).padStart(2, "0");
 
-        return `${year}-${month}-${day}`;
+        return [
+            now.getFullYear(),
+            String(now.getMonth() + 1).padStart(2, "0"),
+            String(now.getDate()).padStart(2, "0")
+        ].join("-");
     }
 
     function paymentTypeLabel(type) {
@@ -211,6 +245,7 @@
 
     async function initialize() {
         bindEvents();
+        configurePermissions();
 
         el.paymentDate.value = today();
 
@@ -218,38 +253,118 @@
             await loadAll();
             render();
         } catch (error) {
-            showMessage(`Unable to load payment records: ${error.message}`);
+            showMessage(
+                `Unable to load payment records: ${error.message}`
+            );
 
             el.table.innerHTML = `
                 <tr>
                     <td colspan="8" class="table-empty">
                         Unable to load payment records.
                     </td>
-                </tr>
-            `;
+                </tr>`;
+        }
+    }
+
+    function configurePermissions() {
+        el.tabs.forEach(tab => {
+            const type = tab.dataset.type;
+
+            const allowed =
+                type === "ALL"
+                    ? isAdmin
+                    : type === "CUSTOMER_RECEIPT"
+                        ? canViewSales
+                        : type === "SUPPLIER_PAYMENT"
+                            ? canViewPurchase
+                            : false;
+
+            tab.hidden = !allowed;
+
+            tab.classList.toggle(
+                "active",
+                type === activeType
+            );
+        });
+
+        el.addButton.hidden = !(
+            isAdmin || isSales || isPurchase
+        );
+
+        Array.from(el.paymentType.options).forEach(option => {
+            if (option.value === "CUSTOMER_RECEIPT") {
+                option.hidden = !canViewSales;
+            }
+
+            if (option.value === "SUPPLIER_PAYMENT") {
+                option.hidden = !canViewPurchase;
+            }
+        });
+
+        if (isSales) {
+            el.paymentType.value = "CUSTOMER_RECEIPT";
+        } else if (isPurchase) {
+            el.paymentType.value = "SUPPLIER_PAYMENT";
         }
     }
 
     async function loadAll() {
-        const results = await Promise.all([
-            apiRequest(API.payments),
-            apiRequest(API.salesInvoices),
-            apiRequest(API.purchaseInvoices)
-        ]);
+        const requests = [
+            apiRequest(API.payments)
+        ];
+
+        if (canViewSales) {
+            requests.push(apiRequest(API.salesInvoices));
+        }
+
+        if (canViewPurchase) {
+            requests.push(apiRequest(API.purchaseInvoices));
+        }
+
+        const results = await Promise.all(requests);
 
         payments = normalizeArray(results[0]);
-        salesInvoices = normalizeArray(results[1]);
-        purchaseInvoices = normalizeArray(results[2]);
+
+        let index = 1;
+
+        salesInvoices = canViewSales
+            ? normalizeArray(results[index++])
+            : [];
+
+        purchaseInvoices = canViewPurchase
+            ? normalizeArray(results[index])
+            : [];
+
+        if (isSales) {
+            payments = payments.filter(
+                payment =>
+                    payment.paymentType === "CUSTOMER_RECEIPT"
+            );
+        }
+
+        if (isPurchase) {
+            payments = payments.filter(
+                payment =>
+                    payment.paymentType === "SUPPLIER_PAYMENT"
+            );
+        }
     }
 
     function bindEvents() {
         el.tabs.forEach(tab => {
             tab.addEventListener("click", () => {
-                activeType = tab.dataset.type;
+                const type = tab.dataset.type;
+
+                if (tab.hidden) return;
+
+                activeType = type;
                 currentPage = 0;
 
                 el.tabs.forEach(item => {
-                    item.classList.toggle("active", item === tab);
+                    item.classList.toggle(
+                        "active",
+                        item === tab
+                    );
                 });
 
                 renderTable();
@@ -286,10 +401,20 @@
 
         el.table.addEventListener("click", handleTableAction);
 
-        $("add-payment-button").addEventListener("click", openPaymentModal);
+        el.addButton.addEventListener(
+            "click",
+            openPaymentModal
+        );
 
-        $("close-payment-modal").addEventListener("click", closePaymentModal);
-        $("cancel-payment-button").addEventListener("click", closePaymentModal);
+        $("close-payment-modal").addEventListener(
+            "click",
+            closePaymentModal
+        );
+
+        $("cancel-payment-button").addEventListener(
+            "click",
+            closePaymentModal
+        );
 
         el.paymentModal.addEventListener("click", event => {
             if (event.target.matches("[data-close-payment]")) {
@@ -298,19 +423,49 @@
         });
 
         el.paymentType.addEventListener("change", () => {
+            if (
+                isSales &&
+                el.paymentType.value !== "CUSTOMER_RECEIPT"
+            ) {
+                el.paymentType.value = "CUSTOMER_RECEIPT";
+            }
+
+            if (
+                isPurchase &&
+                el.paymentType.value !== "SUPPLIER_PAYMENT"
+            ) {
+                el.paymentType.value = "SUPPLIER_PAYMENT";
+            }
+
             selectedInvoice = null;
             el.paymentAmount.value = "";
             loadInvoiceOptions();
         });
 
-        el.invoiceSelect.addEventListener("change", handleInvoiceSelection);
+        el.invoiceSelect.addEventListener(
+            "change",
+            handleInvoiceSelection
+        );
 
-        el.paymentAmount.addEventListener("input", validatePaymentAmount);
+        el.paymentAmount.addEventListener(
+            "input",
+            validatePaymentAmount
+        );
 
-        el.paymentForm.addEventListener("submit", submitPayment);
+        el.paymentForm.addEventListener(
+            "submit",
+            submitPayment
+        );
 
-        $("close-details-modal").addEventListener("click", closeDetails);
-        $("close-details-button").addEventListener("click", closeDetails);
+        $("close-details-modal").addEventListener(
+            "click",
+            closeDetails
+        );
+
+        $("close-details-button").addEventListener(
+            "click",
+            closeDetails
+        );
 
         el.detailsModal.addEventListener("click", event => {
             if (event.target.matches("[data-close-details]")) {
@@ -327,29 +482,58 @@
 
     function renderSummary() {
         const customerTotal = payments
-            .filter(payment => payment.paymentType === "CUSTOMER_RECEIPT")
-            .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+            .filter(payment =>
+                payment.paymentType === "CUSTOMER_RECEIPT"
+            )
+            .reduce(
+                (sum, payment) =>
+                    sum + Number(payment.amount || 0),
+                0
+            );
 
         const supplierTotal = payments
-            .filter(payment => payment.paymentType === "SUPPLIER_PAYMENT")
-            .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+            .filter(payment =>
+                payment.paymentType === "SUPPLIER_PAYMENT"
+            )
+            .reduce(
+                (sum, payment) =>
+                    sum + Number(payment.amount || 0),
+                0
+            );
 
         el.total.textContent = payments.length;
-        el.customerReceipts.textContent = money(customerTotal);
-        el.supplierPayments.textContent = money(supplierTotal);
-        el.netCashFlow.textContent = money(customerTotal - supplierTotal);
+
+        el.customerReceipts.textContent =
+            canViewSales ? money(customerTotal) : "-";
+
+        el.supplierPayments.textContent =
+            canViewPurchase ? money(supplierTotal) : "-";
+
+        el.netCashFlow.textContent =
+            isAdmin
+                ? money(customerTotal - supplierTotal)
+                : "-";
     }
 
     function renderCounts() {
-        el.allCount.textContent = payments.length;
+        el.allCount.textContent =
+            isAdmin ? payments.length : "-";
 
-        el.customerCount.textContent = payments.filter(
-            payment => payment.paymentType === "CUSTOMER_RECEIPT"
-        ).length;
+        el.customerCount.textContent =
+            canViewSales
+                ? payments.filter(
+                    payment =>
+                        payment.paymentType === "CUSTOMER_RECEIPT"
+                ).length
+                : "-";
 
-        el.supplierCount.textContent = payments.filter(
-            payment => payment.paymentType === "SUPPLIER_PAYMENT"
-        ).length;
+        el.supplierCount.textContent =
+            canViewPurchase
+                ? payments.filter(
+                    payment =>
+                        payment.paymentType === "SUPPLIER_PAYMENT"
+                ).length
+                : "-";
     }
 
     function getFilteredPayments() {
@@ -380,10 +564,14 @@
             ];
 
             const matchesSearch = searchable.some(value =>
-                String(value || "").toLowerCase().includes(keyword)
+                String(value || "")
+                    .toLowerCase()
+                    .includes(keyword)
             );
 
-            return matchesType && matchesMethod && matchesSearch;
+            return matchesType &&
+                matchesMethod &&
+                matchesSearch;
         });
     }
 
@@ -400,7 +588,11 @@
         }
 
         const start = currentPage * PAGE_SIZE;
-        const pageItems = filtered.slice(start, start + PAGE_SIZE);
+
+        const pageItems = filtered.slice(
+            start,
+            start + PAGE_SIZE
+        );
 
         if (pageItems.length === 0) {
             el.table.innerHTML = `
@@ -408,8 +600,7 @@
                     <td colspan="8" class="table-empty">
                         No payment records found.
                     </td>
-                </tr>
-            `;
+                </tr>`;
         } else {
             el.table.innerHTML = pageItems.map(payment => {
                 const invoiceNumber =
@@ -455,15 +646,15 @@
 
                         <td>
                             <div class="row-actions">
-                                <button class="table-action"
-                                        data-action="view"
-                                        data-id="${safe(payment.id)}">
+                                <button
+                                    class="table-action"
+                                    data-action="view"
+                                    data-id="${safe(payment.id)}">
                                     View
                                 </button>
                             </div>
                         </td>
-                    </tr>
-                `;
+                    </tr>`;
             }).join("");
         }
 
@@ -477,7 +668,9 @@
     }
 
     async function handleTableAction(event) {
-        const button = event.target.closest("[data-action='view']");
+        const button = event.target.closest(
+            "[data-action='view']"
+        );
 
         if (!button) return;
 
@@ -488,10 +681,27 @@
                 `${API.payments}/${encodeURIComponent(paymentId)}`
             );
 
+            if (
+                isSales &&
+                payment.paymentType !== "CUSTOMER_RECEIPT"
+            ) {
+                throw new Error("You cannot view this payment.");
+            }
+
+            if (
+                isPurchase &&
+                payment.paymentType !== "SUPPLIER_PAYMENT"
+            ) {
+                throw new Error("You cannot view this payment.");
+            }
+
             renderDetails(payment);
             el.detailsModal.hidden = false;
+
         } catch (error) {
-            showMessage(`Unable to load payment details: ${error.message}`);
+            showMessage(
+                `Unable to load payment details: ${error.message}`
+            );
         }
     }
 
@@ -516,7 +726,8 @@
         $("details-amount").textContent =
             money(payment.amount);
 
-        $("details-invoice").textContent = invoiceNumber;
+        $("details-invoice").textContent =
+            invoiceNumber;
 
         $("details-reference").textContent =
             payment.referenceNumber || "-";
@@ -532,8 +743,16 @@
         clearFormMessage();
         clearMessage();
 
+        if (!isAdmin && !isSales && !isPurchase) return;
+
         el.paymentForm.reset();
         el.paymentDate.value = today();
+
+        if (isSales) {
+            el.paymentType.value = "CUSTOMER_RECEIPT";
+        } else if (isPurchase) {
+            el.paymentType.value = "SUPPLIER_PAYMENT";
+        }
 
         selectedInvoice = null;
 
@@ -563,11 +782,9 @@
             ? salesInvoices
             : purchaseInvoices;
 
-        return source.filter(invoice => {
-            const outstanding = Number(invoice.outstandingAmount || 0);
-
-            return outstanding > 0.009;
-        });
+        return source.filter(invoice =>
+            Number(invoice.outstandingAmount || 0) > 0.009
+        );
     }
 
     function loadInvoiceOptions() {
@@ -586,13 +803,12 @@
                 ? invoice.customerName
                 : invoice.supplierName;
 
-            const invoiceNumber = invoice.invoiceNumber || "-";
-
             return `
                     <option value="${safe(invoice.id)}">
-                        ${safe(invoiceNumber)} - ${safe(partyName || "Unknown")} - Outstanding ${money(invoice.outstandingAmount)}
-                    </option>
-                `;
+                        ${safe(invoice.invoiceNumber || "-")} -
+                        ${safe(partyName || "Unknown")} -
+                        Outstanding ${money(invoice.outstandingAmount)}
+                    </option>`;
         }).join("")}
         `;
 
@@ -628,7 +844,9 @@
         }
 
         const total = Number(selectedInvoice.totalAmount || 0);
-        const outstanding = Number(selectedInvoice.outstandingAmount || 0);
+        const outstanding = Number(
+            selectedInvoice.outstandingAmount || 0
+        );
 
         el.invoiceBalance.hidden = false;
         el.invoiceTotal.textContent = money(total);
@@ -642,6 +860,7 @@
 
     function validatePaymentAmount() {
         const amount = Number(el.paymentAmount.value);
+
         const outstanding = Number(
             selectedInvoice?.outstandingAmount || 0
         );
@@ -695,25 +914,29 @@
             return;
         }
 
-        const amount = Number(el.paymentAmount.value);
-        const outstanding = Number(selectedInvoice.outstandingAmount || 0);
+        const type = el.paymentType.value;
 
-        if (amount > outstanding + 0.000001) {
+        if (
+            (isSales && type !== "CUSTOMER_RECEIPT") ||
+            (isPurchase && type !== "SUPPLIER_PAYMENT")
+        ) {
             showFormMessage(
-                `Payment amount cannot exceed ${money(outstanding)}.`
+                "You do not have permission to record this payment."
             );
             return;
         }
+
+        const amount = Number(el.paymentAmount.value);
 
         const request = {
             amount: amount.toFixed(2),
             paymentMethod: el.paymentMethod.value,
             paymentDate: el.paymentDate.value,
-            referenceNumber: el.referenceNumber.value.trim() || null,
-            remarks: el.remarks.value.trim() || null
+            referenceNumber:
+                el.referenceNumber.value.trim() || null,
+            remarks:
+                el.remarks.value.trim() || null
         };
-
-        const type = el.paymentType.value;
 
         const endpoint = type === "CUSTOMER_RECEIPT"
             ? `${API.payments}/sales-invoice/${selectedInvoice.id}`
@@ -737,22 +960,18 @@
 
             await loadAll();
 
-            activeType = "ALL";
             currentPage = 0;
-
-            el.tabs.forEach(tab => {
-                tab.classList.toggle(
-                    "active",
-                    tab.dataset.type === "ALL"
-                );
-            });
 
             render();
 
-            showMessage("Payment recorded successfully.", true);
+            showMessage(
+                "Payment recorded successfully.",
+                true
+            );
 
         } catch (error) {
             showFormMessage(error.message);
+
         } finally {
             isSubmitting = false;
             el.submitButton.disabled = false;

@@ -1,19 +1,31 @@
+
 "use strict";
 
 (() => {
     const PAGE_SIZE = 10;
 
     const API = {
-        summary: "/api/outstanding/summary",
         customers: "/api/outstanding/customers",
         suppliers: "/api/outstanding/suppliers"
     };
 
-    let summary = null;
+    const currentUser = getCurrentUser();
+
+    const role = String(currentUser?.role || "")
+        .replace(/^ROLE_/i, "")
+        .toUpperCase();
+
+    const isAdmin = role === "ADMIN";
+    const canViewCustomers = isAdmin || role === "SALES_STAFF";
+    const canViewSuppliers = isAdmin || role === "PURCHASE_STAFF";
+
     let customerRecords = [];
     let supplierRecords = [];
 
-    let activeType = "CUSTOMERS";
+    let activeType = role === "PURCHASE_STAFF"
+        ? "SUPPLIERS"
+        : "CUSTOMERS";
+
     let currentPage = 0;
     let isLoading = false;
 
@@ -43,6 +55,18 @@
         tabs: document.querySelectorAll(".outstanding-tab"),
         refresh: $("refresh-button")
     };
+
+    function getCurrentUser() {
+        try {
+            return JSON.parse(
+                localStorage.getItem("user") ||
+                sessionStorage.getItem("user") ||
+                "null"
+            );
+        } catch {
+            return null;
+        }
+    }
 
     document.addEventListener("DOMContentLoaded", initialize);
 
@@ -146,21 +170,54 @@
 
     async function initialize() {
         bindEvents();
+        configurePermissions();
         await loadAll();
+    }
+
+    function configurePermissions() {
+        el.tabs.forEach(tab => {
+            const type = tab.dataset.type;
+
+            const allowed =
+                type === "CUSTOMERS"
+                    ? canViewCustomers
+                    : type === "SUPPLIERS"
+                        ? canViewSuppliers
+                        : false;
+
+            tab.hidden = !allowed;
+
+            tab.classList.toggle(
+                "active",
+                type === activeType
+            );
+        });
+
+        el.partyHeading.textContent =
+            activeType === "CUSTOMERS"
+                ? "CUSTOMER"
+                : "SUPPLIER";
     }
 
     function bindEvents() {
         el.tabs.forEach(tab => {
             tab.addEventListener("click", () => {
+                if (tab.hidden) return;
+
                 activeType = tab.dataset.type;
                 currentPage = 0;
 
                 el.tabs.forEach(item => {
-                    item.classList.toggle("active", item === tab);
+                    item.classList.toggle(
+                        "active",
+                        item === tab
+                    );
                 });
 
                 el.partyHeading.textContent =
-                    activeType === "CUSTOMERS" ? "CUSTOMER" : "SUPPLIER";
+                    activeType === "CUSTOMERS"
+                        ? "CUSTOMER"
+                        : "SUPPLIER";
 
                 renderTable();
             });
@@ -211,34 +268,51 @@
                 <td colspan="5" class="table-empty">
                     Loading outstanding invoices...
                 </td>
-            </tr>
-        `;
+            </tr>`;
 
         try {
-            const results = await Promise.all([
-                apiRequest(API.summary),
-                apiRequest(API.customers),
-                apiRequest(API.suppliers)
-            ]);
+            const requests = [];
 
-            summary = results[0];
-            customerRecords = normalizeArray(results[1]);
-            supplierRecords = normalizeArray(results[2]);
+            if (canViewCustomers) {
+                requests.push(
+                    apiRequest(API.customers)
+                );
+            }
+
+            if (canViewSuppliers) {
+                requests.push(
+                    apiRequest(API.suppliers)
+                );
+            }
+
+            const results = await Promise.all(requests);
+
+            let index = 0;
+
+            customerRecords = canViewCustomers
+                ? normalizeArray(results[index++])
+                : [];
+
+            supplierRecords = canViewSuppliers
+                ? normalizeArray(results[index])
+                : [];
 
             renderSummary();
             renderCounts();
             renderTable();
 
         } catch (error) {
-            showMessage(`Unable to load outstanding records: ${error.message}`);
+            showMessage(
+                `Unable to load outstanding records: ${error.message}`
+            );
 
             el.table.innerHTML = `
                 <tr>
                     <td colspan="5" class="table-empty">
                         Unable to load outstanding records.
                     </td>
-                </tr>
-            `;
+                </tr>`;
+
         } finally {
             isLoading = false;
             el.refresh.disabled = false;
@@ -247,27 +321,48 @@
     }
 
     function renderSummary() {
-        if (!summary) return;
+        const customerAmount = customerRecords.reduce(
+            (sum, record) =>
+                sum + Number(record.outstandingAmount || 0),
+            0
+        );
 
-        const customerAmount =
-            Number(summary.totalCustomerOutstanding || 0);
+        const supplierAmount = supplierRecords.reduce(
+            (sum, record) =>
+                sum + Number(record.outstandingAmount || 0),
+            0
+        );
 
-        const supplierAmount =
-            Number(summary.totalSupplierOutstanding || 0);
+        const customerCount = customerRecords.length;
+        const supplierCount = supplierRecords.length;
 
-        el.customerOutstanding.textContent = money(customerAmount);
-        el.supplierOutstanding.textContent = money(supplierAmount);
+        el.customerOutstanding.textContent =
+            canViewCustomers ? money(customerAmount) : "-";
+
+        el.supplierOutstanding.textContent =
+            canViewSuppliers ? money(supplierAmount) : "-";
 
         el.totalInvoices.textContent =
-            Number(summary.totalOutstandingInvoices || 0);
+            isAdmin
+                ? customerCount + supplierCount
+                : canViewCustomers
+                    ? customerCount
+                    : supplierCount;
 
         el.netOutstanding.textContent =
-            money(customerAmount - supplierAmount);
+            isAdmin
+                ? money(customerAmount - supplierAmount)
+                : canViewCustomers
+                    ? money(customerAmount)
+                    : money(supplierAmount);
     }
 
     function renderCounts() {
-        el.customerCount.textContent = customerRecords.length;
-        el.supplierCount.textContent = supplierRecords.length;
+        el.customerCount.textContent =
+            canViewCustomers ? customerRecords.length : "-";
+
+        el.supplierCount.textContent =
+            canViewSuppliers ? supplierRecords.length : "-";
     }
 
     function getCurrentRecords() {
@@ -288,17 +383,25 @@
             ];
 
             return searchable.some(value =>
-                String(value || "").toLowerCase().includes(keyword)
+                String(value || "")
+                    .toLowerCase()
+                    .includes(keyword)
             );
         });
 
         records.sort((a, b) => {
             if (sort === "DATE_ASC") {
-                return compareDate(a.invoiceDate, b.invoiceDate);
+                return compareDate(
+                    a.invoiceDate,
+                    b.invoiceDate
+                );
             }
 
             if (sort === "DATE_DESC") {
-                return compareDate(b.invoiceDate, a.invoiceDate);
+                return compareDate(
+                    b.invoiceDate,
+                    a.invoiceDate
+                );
             }
 
             if (sort === "AMOUNT_ASC") {
@@ -318,8 +421,13 @@
     }
 
     function compareDate(a, b) {
-        const first = a ? new Date(a).getTime() : 0;
-        const second = b ? new Date(b).getTime() : 0;
+        const first = a
+            ? new Date(a).getTime()
+            : 0;
+
+        const second = b
+            ? new Date(b).getTime()
+            : 0;
 
         return first - second;
     }
@@ -337,7 +445,11 @@
         }
 
         const start = currentPage * PAGE_SIZE;
-        const pageItems = filtered.slice(start, start + PAGE_SIZE);
+
+        const pageItems = filtered.slice(
+            start,
+            start + PAGE_SIZE
+        );
 
         if (pageItems.length === 0) {
             el.table.innerHTML = `
@@ -345,15 +457,16 @@
                     <td colspan="5" class="table-empty">
                         No outstanding invoices found.
                     </td>
-                </tr>
-            `;
+                </tr>`;
         } else {
             el.table.innerHTML = pageItems.map(record => `
                 <tr>
                     <td>
                         <div class="invoice-number">
                             <strong>${safe(record.invoiceNumber)}</strong>
-                            <small>Invoice ID: ${safe(record.invoiceId)}</small>
+                            <small>
+                                Invoice ID: ${safe(record.invoiceId)}
+                            </small>
                         </div>
                     </td>
 

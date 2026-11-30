@@ -13,14 +13,32 @@
 
     const $ = id => document.getElementById(id);
 
-    let activeType = "CUSTOMER";
+    function getUser() {
+        const raw = localStorage.getItem("user")
+            || sessionStorage.getItem("user");
+
+        try {
+            return raw ? JSON.parse(raw) : null;
+        } catch {
+            return null;
+        }
+    }
+
+    const user = getUser();
+    const role = String(user?.role || "")
+        .replace(/^ROLE_/i, "")
+        .toUpperCase();
+
+    const isAdmin = role === "ADMIN";
+    const canCustomer = isAdmin || role === "SALES_STAFF";
+    const canSupplier = isAdmin || role === "PURCHASE_STAFF";
+
+    let activeType = canCustomer ? "CUSTOMER" : "SUPPLIER";
 
     let customers = [];
     let suppliers = [];
-
     let selectedAccount = null;
     let selectedBalance = null;
-
     let salesInvoices = [];
     let purchaseInvoices = [];
     let currentInvoices = [];
@@ -28,7 +46,6 @@
     const accountBody = $("account-table-body");
     const details = $("account-details");
     const message = $("page-message");
-
     const applyModal = $("apply-modal");
     const reverseModal = $("reverse-modal");
 
@@ -60,24 +77,22 @@
 
         const date = new Date(value);
 
-        if (Number.isNaN(date.getTime())) {
-            return "-";
-        }
-
-        return date.toLocaleString("en-MY", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit"
-        });
+        return Number.isNaN(date.getTime())
+            ? "-"
+            : date.toLocaleString("en-MY", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit"
+            });
     }
 
     async function request(url, options = {}) {
         const response = await fetch(url, {
             ...options,
             headers: {
-                "Accept": "application/json",
+                Accept: "application/json",
                 ...(options.body
                     ? { "Content-Type": "application/json" }
                     : {}),
@@ -85,28 +100,26 @@
             }
         });
 
-        const text = await response.text();
-
+        const raw = await response.text();
         let data = null;
 
-        if (text) {
+        if (raw) {
             try {
-                data = JSON.parse(text);
+                data = JSON.parse(raw);
             } catch {
-                data = text;
+                data = raw;
             }
         }
 
         if (!response.ok) {
-            const errorMessage =
+            throw new Error(
                 typeof data === "string"
                     ? data
-                    : data?.message ||
-                    data?.detail ||
-                    data?.error ||
-                    `Request failed (${response.status})`;
-
-            throw new Error(errorMessage);
+                    : data?.message
+                    || data?.detail
+                    || data?.error
+                    || `Request failed (${response.status})`
+            );
         }
 
         return data;
@@ -164,52 +177,61 @@
     }
 
     function calculateTotal(accounts, field) {
-        return accounts.reduce((sum, account) => {
-            return sum + number(account._credit[field]);
-        }, 0);
+        return accounts.reduce(
+            (sum, account) =>
+                sum + number(account._credit?.[field]),
+            0
+        );
     }
 
     function updateSummary() {
-        const customerFailed = customers.some(account => !account._credit);
-        const supplierFailed = suppliers.some(account => !account._credit);
+        const customerFailed =
+            canCustomer && customers.some(x => !x._credit);
 
-        const allAccounts = [...customers, ...suppliers];
+        const supplierFailed =
+            canSupplier && suppliers.some(x => !x._credit);
 
-        const allFailed = allAccounts.some(account => !account._credit);
+        const customerAvailable = canCustomer && !customerFailed
+            ? calculateTotal(customers, "availableCreditBalance")
+            : null;
 
-        const customerAvailable = customerFailed
-            ? null
-            : calculateTotal(customers, "availableCreditBalance");
+        const supplierAvailable = canSupplier && !supplierFailed
+            ? calculateTotal(suppliers, "availableCreditBalance")
+            : null;
 
-        const supplierAvailable = supplierFailed
-            ? null
-            : calculateTotal(suppliers, "availableCreditBalance");
+        const accounts = [
+            ...(canCustomer ? customers : []),
+            ...(canSupplier ? suppliers : [])
+        ];
+
+        const allFailed = accounts.some(x => !x._credit);
 
         const issued = allFailed
             ? null
-            : calculateTotal(allAccounts, "totalCreditIssued");
+            : calculateTotal(accounts, "totalCreditIssued");
 
         const applied = allFailed
             ? null
-            : calculateTotal(allAccounts, "totalCreditApplied");
+            : calculateTotal(accounts, "totalCreditApplied");
 
         const refunded = allFailed
             ? null
-            : calculateTotal(allAccounts, "totalRefunded");
+            : calculateTotal(accounts, "totalRefunded");
 
         const totalAvailable =
-            customerAvailable === null || supplierAvailable === null
+            (customerAvailable === null && canCustomer)
+            || (supplierAvailable === null && canSupplier)
                 ? null
-                : customerAvailable + supplierAvailable;
+                : (customerAvailable || 0) + (supplierAvailable || 0);
 
         $("summary-customer-available").textContent =
             customerAvailable === null
-                ? "Unavailable"
+                ? (canCustomer ? "Unavailable" : "—")
                 : money(customerAvailable);
 
         $("summary-supplier-available").textContent =
             supplierAvailable === null
-                ? "Unavailable"
+                ? (canSupplier ? "Unavailable" : "—")
                 : money(supplierAvailable);
 
         $("summary-issued").textContent =
@@ -227,9 +249,44 @@
                 : money(totalAvailable);
     }
 
+    function configurePermissions() {
+        if (!user || (!canCustomer && !canSupplier)) {
+            $("refresh-button").disabled = true;
+
+            accountBody.innerHTML = `
+                <tr>
+                    <td colspan="3" class="table-empty">
+                        You do not have permission to access Credits.
+                    </td>
+                </tr>
+            `;
+
+            showMessage(
+                "You do not have permission to access this page."
+            );
+
+            document.querySelectorAll(".credit-tab").forEach(tab => {
+                tab.hidden = true;
+                tab.style.display = "none";
+            });
+
+            return false;
+        }
+
+        document.querySelectorAll(".credit-tab").forEach(tab => {
+            const allowed = tab.dataset.type === "CUSTOMER"
+                ? canCustomer
+                : canSupplier;
+
+            tab.hidden = !allowed;
+            tab.style.display = allowed ? "" : "none";
+        });
+
+        return true;
+    }
+
     async function loadAll() {
         $("refresh-button").disabled = true;
-
         hideMessage();
 
         accountBody.innerHTML = `
@@ -241,39 +298,47 @@
         `;
 
         try {
-            const [
-                customerData,
-                supplierData,
-                salesData,
-                purchaseData
-            ] = await Promise.all([
-                request(API.customers),
-                request(API.suppliers),
-                request(API.salesInvoices),
-                request(API.purchaseInvoices)
-            ]);
+            const tasks = [];
 
-            if (
-                !Array.isArray(customerData) ||
-                !Array.isArray(supplierData) ||
-                !Array.isArray(salesData) ||
-                !Array.isArray(purchaseData)
-            ) {
-                throw new Error(
-                    "Unexpected data format returned by the server."
+            if (canCustomer) {
+                tasks.push(
+                    request(API.customers).then(data => {
+                        customers = data.filter(
+                            item => item.active !== false
+                        );
+                    })
                 );
+
+                tasks.push(
+                    request(API.salesInvoices).then(data => {
+                        salesInvoices = data;
+                    })
+                );
+            } else {
+                customers = [];
+                salesInvoices = [];
             }
 
-            customers = customerData.filter(
-                item => item.active !== false
-            );
+            if (canSupplier) {
+                tasks.push(
+                    request(API.suppliers).then(data => {
+                        suppliers = data.filter(
+                            item => item.active !== false
+                        );
+                    })
+                );
 
-            suppliers = supplierData.filter(
-                item => item.active !== false
-            );
+                tasks.push(
+                    request(API.purchaseInvoices).then(data => {
+                        purchaseInvoices = data;
+                    })
+                );
+            } else {
+                suppliers = [];
+                purchaseInvoices = [];
+            }
 
-            salesInvoices = salesData;
-            purchaseInvoices = purchaseData;
+            await Promise.all(tasks);
 
             await loadAllBalances();
 
@@ -297,16 +362,19 @@
                 renderEmptySelection();
             }
 
-            if (
-                customers.some(account => !account._credit) ||
-                suppliers.some(account => !account._credit)
-            ) {
+            const failed = getAccounts().some(
+                account => !account._credit
+            );
+
+            if (failed) {
                 showMessage(
                     "Some credit balances could not be loaded. Summary totals may be unavailable."
                 );
             }
 
         } catch (error) {
+            console.error(error);
+
             accountBody.innerHTML = `
                 <tr>
                     <td colspan="3" class="table-empty">
@@ -325,8 +393,29 @@
     }
 
     async function loadAllBalances() {
-        const tasks = [
-            ...customers.map(async account => {
+        const accounts = getAccounts();
+
+        await Promise.all(accounts.map(async account => {
+            try {
+                account._credit = await request(
+                    activeType === "CUSTOMER"
+                        ? `${API.customerCredits}/${account.id}`
+                        : `${API.supplierCredits}/${account.id}`
+                );
+            } catch (error) {
+                console.error(error);
+                account._credit = null;
+            }
+        }));
+
+        updateSummary();
+    }
+
+    async function loadBalancesForAllPermittedAccounts() {
+        const tasks = [];
+
+        if (canCustomer) {
+            tasks.push(...customers.map(async account => {
                 try {
                     account._credit = await request(
                         `${API.customerCredits}/${account.id}`
@@ -334,9 +423,11 @@
                 } catch {
                     account._credit = null;
                 }
-            }),
+            }));
+        }
 
-            ...suppliers.map(async account => {
+        if (canSupplier) {
+            tasks.push(...suppliers.map(async account => {
                 try {
                     account._credit = await request(
                         `${API.supplierCredits}/${account.id}`
@@ -344,19 +435,16 @@
                 } catch {
                     account._credit = null;
                 }
-            })
-        ];
+            }));
+        }
 
         await Promise.all(tasks);
-
         updateSummary();
     }
 
     function renderAccounts() {
         const keyword = $("account-search")
-            .value
-            .trim()
-            .toLowerCase();
+            .value.trim().toLowerCase();
 
         const filtered = getAccounts().filter(account => {
             const code = accountCode(account) || "";
@@ -383,7 +471,6 @@
                     </td>
                 </tr>
             `;
-
             return;
         }
 
@@ -392,8 +479,8 @@
                 ? money(account._credit.availableCreditBalance)
                 : "Unavailable";
 
-            const selected = selectedAccount &&
-                Number(selectedAccount.id) === Number(account.id);
+            const selected = selectedAccount
+                && Number(selectedAccount.id) === Number(account.id);
 
             return `
                 <tr class="${selected ? "selected-row" : ""}">
@@ -429,8 +516,8 @@
                 <div class="empty-icon">↗</div>
                 <h3>Select an Account</h3>
                 <p>
-                    Select a customer or supplier from the list
-                    to view credit information.
+                    Select a ${activeType.toLowerCase()} account
+                    from the list to view credit information.
                 </p>
             </div>
         `;
@@ -554,88 +641,83 @@
             <div class="transaction-table-wrap">
                 <table class="transaction-table">
                     <thead>
-                    <tr>
-                        <th>DATE</th>
-                        <th>TYPE</th>
-                        <th>REFERENCE</th>
-                        <th>AMOUNT</th>
-                        <th>ACTION</th>
-                    </tr>
+                        <tr>
+                            <th>DATE</th>
+                            <th>TYPE</th>
+                            <th>REFERENCE</th>
+                            <th>AMOUNT</th>
+                            <th>ACTION</th>
+                        </tr>
                     </thead>
 
                     <tbody>
-                    ${transactions.length
+                        ${transactions.length
             ? transactions.map(transaction => {
                 const type =
                     transaction.transactionType || "";
 
                 const amount = number(transaction.amount);
-
                 const canReverse =
                     type === "CREDIT_APPLIED";
 
                 return `
-                                <tr>
-                                    <td>
-                                        ${dateTime(transaction.createdAt)}
-                                    </td>
+                                    <tr>
+                                        <td>${dateTime(transaction.createdAt)}</td>
 
-                                    <td>
-                                        <span class="transaction-type ${safe(type.toLowerCase())}">
-                                            ${safe(type.replaceAll("_", " "))}
-                                        </span>
-                                    </td>
+                                        <td>
+                                            <span class="transaction-type ${safe(type.toLowerCase())}">
+                                                ${safe(type.replaceAll("_", " "))}
+                                            </span>
+                                        </td>
 
-                                    <td>
-                                        <div class="reference-cell">
-                                            <strong>
-                                                ${safe(
-                    transaction.referenceNumber ||
-                    transaction.creditNoteNumber ||
-                    "-"
+                                        <td>
+                                            <div class="reference-cell">
+                                                <strong>
+                                                    ${safe(
+                    transaction.referenceNumber
+                    || transaction.creditNoteNumber
+                    || "-"
                 )}
-                                            </strong>
+                                                </strong>
 
-                                            <small>
-                                                ${safe(
-                    transaction.invoiceNumber ||
-                    transaction.creditNoteNumber ||
-                    transaction.remarks ||
-                    ""
+                                                <small>
+                                                    ${safe(
+                    transaction.invoiceNumber
+                    || transaction.creditNoteNumber
+                    || transaction.remarks
+                    || ""
                 )}
-                                            </small>
-                                        </div>
-                                    </td>
+                                                </small>
+                                            </div>
+                                        </td>
 
-                                    <td class="${amount < 0
-                    ? "negative-amount"
-                    : "positive-amount"}">
-                                        ${amount < 0 ? "-" : "+"}${money(Math.abs(amount))}
-                                    </td>
+                                        <td class="${amount < 0 ? "negative-amount" : "positive-amount"}">
+                                            ${amount < 0 ? "-" : "+"}${money(Math.abs(amount))}
+                                        </td>
 
-                                    <td>
-                                        ${canReverse
+                                        <td>
+                                            ${canReverse
                     ? `
-                                                <button
-                                                    class="reverse-button"
-                                                    type="button"
-                                                    data-reverse-id="${safe(transaction.id)}">
-                                                    Reverse
-                                                </button>
-                                            `
+                                                    <button
+                                                        class="reverse-button"
+                                                        type="button"
+                                                        data-reverse-id="${safe(transaction.id)}">
+                                                        Reverse
+                                                    </button>
+                                                `
                     : `<span class="no-action">—</span>`
                 }
-                                    </td>
-                                </tr>
-                            `;
+                                        </td>
+                                    </tr>
+                                `;
             }).join("")
             : `
-                            <tr>
-                                <td colspan="5" class="table-empty">
-                                    No credit transactions found.
-                                </td>
-                            </tr>
-                        `
+                                <tr>
+                                    <td colspan="5" class="table-empty">
+                                        No credit transactions found.
+                                    </td>
+                                </tr>
+                            `
         }
                     </tbody>
                 </table>
@@ -649,8 +731,10 @@
     }
 
     function switchType(type) {
-        activeType = type;
+        if (type === "CUSTOMER" && !canCustomer) return;
+        if (type === "SUPPLIER" && !canSupplier) return;
 
+        activeType = type;
         selectedAccount = null;
         selectedBalance = null;
 
@@ -668,22 +752,15 @@
     }
 
     function invoiceMatchesAccount(invoice) {
-        if (!selectedAccount) {
-            return false;
-        }
+        if (!selectedAccount) return false;
 
         const owner = getInvoiceOwner(invoice);
-
         const selectedCode = accountCode(selectedAccount);
         const selectedName = accountName(selectedAccount);
 
         return (
-            (owner.code &&
-                selectedCode &&
-                owner.code === selectedCode) ||
-            (owner.name &&
-                selectedName &&
-                owner.name === selectedName)
+            (owner.code && selectedCode && owner.code === selectedCode)
+            || (owner.name && selectedName && owner.name === selectedName)
         );
     }
 
@@ -693,21 +770,17 @@
             : purchaseInvoices;
 
         return invoices.filter(invoice =>
-            invoiceMatchesAccount(invoice) &&
-            getInvoiceOutstanding(invoice) > 0
+            invoiceMatchesAccount(invoice)
+            && getInvoiceOutstanding(invoice) > 0
         );
     }
 
     function openApplyModal() {
-        if (!selectedAccount || !selectedBalance) {
-            return;
-        }
+        if (!selectedAccount || !selectedBalance) return;
 
         currentInvoices = getAvailableInvoices();
 
-        const select = $("invoice-select");
-
-        select.innerHTML = `
+        $("invoice-select").innerHTML = `
             <option value="">
                 Select an outstanding invoice
             </option>
@@ -733,19 +806,17 @@
 
         $("apply-amount").value = "";
         $("apply-amount").max = "";
-
         $("apply-remarks").value = "";
+        $("apply-error").textContent = "";
 
         $("invoice-balance-hint").textContent =
             currentInvoices.length
                 ? "Select an invoice to view its outstanding balance."
                 : "No outstanding invoices found for this account.";
 
-        $("apply-error").textContent = "";
-
         $("apply-submit").disabled =
-            currentInvoices.length === 0 ||
-            number(selectedBalance.availableCreditBalance) <= 0;
+            currentInvoices.length === 0
+            || number(selectedBalance.availableCreditBalance) <= 0;
 
         applyModal.hidden = false;
     }
@@ -772,7 +843,6 @@
         }
 
         const outstanding = getInvoiceOutstanding(invoice);
-
         const available = number(
             selectedBalance?.availableCreditBalance
         );
@@ -788,18 +858,28 @@
             `Maximum ${maximum.toFixed(2)}`;
     }
 
+    function createIdempotencyKey() {
+        return window.crypto?.randomUUID
+            ? `CREDIT-${window.crypto.randomUUID()}`
+            : `CREDIT-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+    }
+
     async function submitApply(event) {
         event.preventDefault();
 
+        $("apply-error").textContent = "";
+
         const invoice = selectedInvoice();
-
         const amount = Number($("apply-amount").value);
-
         const available = number(
             selectedBalance?.availableCreditBalance
         );
 
-        $("apply-error").textContent = "";
+        if (!selectedAccount || !selectedBalance) {
+            $("apply-error").textContent =
+                "Please select a credit account first.";
+            return;
+        }
 
         if (!invoice) {
             $("apply-error").textContent =
@@ -814,8 +894,7 @@
         }
 
         if (
-            Math.round(amount * 100) >
-            Math.round(available * 100)
+            Math.round(amount * 100) > Math.round(available * 100)
         ) {
             $("apply-error").textContent =
                 "Amount exceeds the available credit balance.";
@@ -823,8 +902,8 @@
         }
 
         if (
-            Math.round(amount * 100) >
-            Math.round(getInvoiceOutstanding(invoice) * 100)
+            Math.round(amount * 100)
+            > Math.round(getInvoiceOutstanding(invoice) * 100)
         ) {
             $("apply-error").textContent =
                 "Amount exceeds the invoice outstanding balance.";
@@ -882,25 +961,10 @@
         }
     }
 
-    function createIdempotencyKey() {
-        if (
-            window.crypto &&
-            typeof window.crypto.randomUUID === "function"
-        ) {
-            return `CREDIT-${window.crypto.randomUUID()}`;
-        }
-
-        return `CREDIT-${Date.now()}-${Math.random()
-            .toString(36)
-            .slice(2, 12)}`;
-    }
-
     function openReverseModal(transactionId) {
         $("reverse-transaction-id").value = transactionId;
-
         $("reverse-remarks").value = "";
         $("reverse-error").textContent = "";
-
         reverseModal.hidden = false;
     }
 
@@ -954,7 +1018,7 @@
     }
 
     async function refreshSelectedAndSummary() {
-        await loadAllBalances();
+        await loadBalancesForAllPermittedAccounts();
 
         if (selectedAccount) {
             const refreshed = getAccounts().find(
@@ -983,7 +1047,6 @@
 
     accountBody.addEventListener("click", async event => {
         const button = event.target.closest("[data-account-id]");
-
         if (!button) return;
 
         const id = Number(button.dataset.accountId);
@@ -995,7 +1058,6 @@
         selectedBalance = null;
 
         renderAccounts();
-
         await loadSelectedAccount();
     });
 
@@ -1040,9 +1102,7 @@
 
     [applyModal, reverseModal].forEach(modal => {
         modal.addEventListener("click", event => {
-            if (
-                event.target.classList.contains("modal-backdrop")
-            ) {
+            if (event.target.classList.contains("modal-backdrop")) {
                 closeModal(modal);
             }
         });
@@ -1055,5 +1115,7 @@
         }
     });
 
-    loadAll();
+    if (configurePermissions()) {
+        loadAll();
+    }
 })();

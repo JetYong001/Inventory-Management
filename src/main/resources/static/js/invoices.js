@@ -22,6 +22,28 @@
     let isCreating = false;
     let selectedInvoice = null;
 
+    const currentUser = (() => {
+        try {
+            return JSON.parse(
+                localStorage.getItem("user") ||
+                sessionStorage.getItem("user") ||
+                "null"
+            );
+        } catch {
+            return null;
+        }
+    })();
+
+    const currentRole = String(currentUser?.role || "")
+        .replace(/^ROLE_/i, "")
+        .toUpperCase();
+
+    const canCreateSalesInvoice =
+        ["ADMIN", "SALES_STAFF"].includes(currentRole);
+
+    const canCreatePurchaseInvoice =
+        ["ADMIN", "PURCHASE_STAFF"].includes(currentRole);
+
     const $ = id => document.getElementById(id);
 
     const el = {
@@ -169,25 +191,39 @@
             render();
         } catch (error) {
             showMessage(`Unable to load invoices: ${error.message}`);
+
             el.table.innerHTML = `
-                <tr><td colspan="9" class="table-empty">
-                    Unable to load invoice records.
-                </td></tr>`;
+                <tr>
+                    <td colspan="9" class="table-empty">
+                        Unable to load invoice records.
+                    </td>
+                </tr>`;
         }
     }
 
     async function loadAll() {
-        const results = await Promise.all([
+        const [salesResult, purchaseResult] = await Promise.all([
             apiRequest(API.salesInvoices),
-            apiRequest(API.purchaseInvoices),
-            apiRequest(API.sales),
-            apiRequest(API.purchases)
+            apiRequest(API.purchaseInvoices)
         ]);
 
-        salesInvoices = normalizeArray(results[0]);
-        purchaseInvoices = normalizeArray(results[1]);
-        sales = normalizeArray(results[2]);
-        purchases = normalizeArray(results[3]);
+        salesInvoices = normalizeArray(salesResult);
+        purchaseInvoices = normalizeArray(purchaseResult);
+
+        sales = [];
+        purchases = [];
+
+        if (canCreateSalesInvoice) {
+            sales = normalizeArray(
+                await apiRequest(API.sales)
+            );
+        }
+
+        if (canCreatePurchaseInvoice) {
+            purchases = normalizeArray(
+                await apiRequest(API.purchases)
+            );
+        }
     }
 
     function bindEvents() {
@@ -201,8 +237,11 @@
                 });
 
                 $("party-heading").textContent =
-                    activeType === "SALES" ? "CUSTOMER" : "SUPPLIER";
+                    activeType === "SALES"
+                        ? "CUSTOMER"
+                        : "SUPPLIER";
 
+                updateCreatePermission();
                 clearMessage();
                 render();
             });
@@ -226,7 +265,9 @@
         });
 
         el.next.addEventListener("click", () => {
-            const totalPages = Math.ceil(getFilteredInvoices().length / PAGE_SIZE);
+            const totalPages = Math.ceil(
+                getFilteredInvoices().length / PAGE_SIZE
+            );
 
             if (currentPage < totalPages - 1) {
                 currentPage++;
@@ -238,8 +279,17 @@
 
         el.createButton.addEventListener("click", openCreateModal);
 
-        $("close-create-modal").addEventListener("click", closeCreateModal);
-        $("cancel-create-modal").addEventListener("click", closeCreateModal);
+        updateCreatePermission();
+
+        $("close-create-modal").addEventListener(
+            "click",
+            closeCreateModal
+        );
+
+        $("cancel-create-modal").addEventListener(
+            "click",
+            closeCreateModal
+        );
 
         el.createModal.addEventListener("click", event => {
             if (event.target.matches("[data-close-create]")) {
@@ -247,21 +297,37 @@
             }
         });
 
-        el.sourceSearch.addEventListener("input", renderSourceList);
+        el.sourceSearch.addEventListener(
+            "input",
+            renderSourceList
+        );
 
         el.sourceList.addEventListener("click", event => {
             const option = event.target.closest("[data-source-id]");
+
             if (!option) return;
 
             selectedSourceId = Number(option.dataset.sourceId);
+
             renderSourceList();
+
             el.confirmCreate.disabled = false;
         });
 
-        el.confirmCreate.addEventListener("click", createInvoice);
+        el.confirmCreate.addEventListener(
+            "click",
+            createInvoice
+        );
 
-        $("close-details-modal").addEventListener("click", closeDetails);
-        $("close-details-button").addEventListener("click", closeDetails);
+        $("close-details-modal").addEventListener(
+            "click",
+            closeDetails
+        );
+
+        $("close-details-button").addEventListener(
+            "click",
+            closeDetails
+        );
 
         el.detailsModal.addEventListener("click", event => {
             if (event.target.matches("[data-close-details]")) {
@@ -274,6 +340,15 @@
         });
     }
 
+    function updateCreatePermission() {
+        const allowed = activeType === "SALES"
+            ? canCreateSalesInvoice
+            : canCreatePurchaseInvoice;
+
+        el.createButton.hidden = !allowed;
+        el.createButton.disabled = !allowed;
+    }
+
     function getInvoices() {
         return activeType === "SALES"
             ? salesInvoices
@@ -283,12 +358,16 @@
     function render() {
         renderSummary();
         renderTable();
+
         el.salesCount.textContent = salesInvoices.length;
         el.purchaseCount.textContent = purchaseInvoices.length;
     }
 
     function renderSummary() {
-        const all = [...salesInvoices, ...purchaseInvoices];
+        const all = [
+            ...salesInvoices,
+            ...purchaseInvoices
+        ];
 
         const unpaid = all.filter(invoice =>
             invoice.status === "UNPAID"
@@ -299,7 +378,8 @@
         );
 
         const outstanding = all.reduce(
-            (sum, invoice) => sum + Number(invoice.outstandingAmount || 0),
+            (sum, invoice) =>
+                sum + Number(invoice.outstandingAmount || 0),
             0
         );
 
@@ -326,10 +406,15 @@
                 invoice.invoiceNumber,
                 partyName,
                 reference
-            ].some(value => String(value || "").toLowerCase().includes(keyword));
+            ].some(value =>
+                String(value || "")
+                    .toLowerCase()
+                    .includes(keyword)
+            );
 
             const matchesStatus =
-                status === "ALL" || invoice.status === status;
+                status === "ALL" ||
+                invoice.status === status;
 
             return matchesSearch && matchesStatus;
         });
@@ -348,9 +433,17 @@
 
     function renderTable() {
         const filtered = getFilteredInvoices();
-        const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+
+        const totalPages = Math.ceil(
+            filtered.length / PAGE_SIZE
+        );
+
         const start = currentPage * PAGE_SIZE;
-        const pageItems = filtered.slice(start, start + PAGE_SIZE);
+
+        const pageItems = filtered.slice(
+            start,
+            start + PAGE_SIZE
+        );
 
         if (currentPage >= totalPages && currentPage > 0) {
             currentPage = Math.max(0, totalPages - 1);
@@ -383,7 +476,13 @@
                         <td>
                             <div class="invoice-number">
                                 <strong>${safe(invoice.invoiceNumber)}</strong>
-                                <small>${safe(activeType === "SALES" ? "Sales Invoice" : "Purchase Invoice")}</small>
+                                <small>
+                                    ${safe(
+                    activeType === "SALES"
+                        ? "Sales Invoice"
+                        : "Purchase Invoice"
+                )}
+                                </small>
                             </div>
                         </td>
 
@@ -396,9 +495,13 @@
 
                         <td>${safe(reference)}</td>
                         <td>${date(invoice.invoiceDate)}</td>
-                        <td class="amount-cell">${money(invoice.totalAmount)}</td>
+                        <td class="amount-cell">
+                            ${money(invoice.totalAmount)}
+                        </td>
                         <td>${money(invoice.totalPaid)}</td>
-                        <td class="outstanding-cell">${money(invoice.outstandingAmount)}</td>
+                        <td class="outstanding-cell">
+                            ${money(invoice.outstandingAmount)}
+                        </td>
 
                         <td>
                             <span class="status-badge ${statusClass(invoice.status)}">
@@ -408,14 +511,17 @@
 
                         <td>
                             <div class="row-actions">
-                                <button class="table-action"
-                                        data-action="view"
-                                        data-id="${invoice.id}">
+                                <button
+                                    class="table-action"
+                                    data-action="view"
+                                    data-id="${invoice.id}">
                                     View
                                 </button>
-                                <button class="table-action"
-                                        data-action="print"
-                                        data-id="${invoice.id}">
+
+                                <button
+                                    class="table-action"
+                                    data-action="print"
+                                    data-id="${invoice.id}">
                                     Print
                                 </button>
                             </div>
@@ -425,22 +531,31 @@
         }
 
         const from = filtered.length ? start + 1 : 0;
-        const to = Math.min(start + PAGE_SIZE, filtered.length);
+        const to = Math.min(
+            start + PAGE_SIZE,
+            filtered.length
+        );
 
         el.pagination.textContent =
             `Showing ${from}-${to} of ${filtered.length} invoices`;
 
-        el.page.textContent = totalPages ? currentPage + 1 : 0;
+        el.page.textContent =
+            totalPages ? currentPage + 1 : 0;
+
         el.previous.disabled = currentPage <= 0;
         el.next.disabled = currentPage >= totalPages - 1;
     }
 
-    async function handleTableAction(event) {
+    function handleTableAction(event) {
         const button = event.target.closest("[data-action]");
+
         if (!button) return;
 
         const id = Number(button.dataset.id);
-        const invoice = getInvoices().find(item => item.id === id);
+
+        const invoice = getInvoices().find(
+            item => Number(item.id) === id
+        );
 
         if (!invoice) return;
 
@@ -457,7 +572,9 @@
     function getAvailableSources() {
         if (activeType === "SALES") {
             const invoicedIds = new Set(
-                salesInvoices.map(invoice => Number(invoice.salesId))
+                salesInvoices.map(invoice =>
+                    Number(invoice.salesId)
+                )
             );
 
             return sales.filter(item =>
@@ -467,7 +584,9 @@
         }
 
         const invoicedIds = new Set(
-            purchaseInvoices.map(invoice => Number(invoice.purchaseId))
+            purchaseInvoices.map(invoice =>
+                Number(invoice.purchaseId)
+            )
         );
 
         return purchases.filter(item =>
@@ -477,31 +596,44 @@
     }
 
     function openCreateModal() {
+        const allowed = activeType === "SALES"
+            ? canCreateSalesInvoice
+            : canCreatePurchaseInvoice;
+
+        if (!allowed) return;
+
         selectedSourceId = null;
         isCreating = false;
 
-        el.createTitle.textContent = activeType === "SALES"
-            ? "Create Sales Invoice"
-            : "Create Purchase Invoice";
+        el.createTitle.textContent =
+            activeType === "SALES"
+                ? "Create Sales Invoice"
+                : "Create Purchase Invoice";
 
         el.sourceSearch.value = "";
+
         el.createMessage.textContent = "";
         el.createMessage.classList.remove("show");
+
         el.confirmCreate.disabled = true;
         el.confirmCreate.textContent = "Generate Invoice";
 
         el.createModal.hidden = false;
+
         renderSourceList();
     }
 
     function closeCreateModal() {
         if (isCreating) return;
+
         el.createModal.hidden = true;
         selectedSourceId = null;
     }
 
     function renderSourceList() {
-        const keyword = el.sourceSearch.value.trim().toLowerCase();
+        const keyword = el.sourceSearch.value
+            .trim()
+            .toLowerCase();
 
         const available = getAvailableSources().filter(item => {
             const number = activeType === "SALES"
@@ -522,6 +654,7 @@
                 <div class="table-empty">
                     No eligible transactions found.
                 </div>`;
+
             return;
         }
 
@@ -534,24 +667,42 @@
                 ? item.customerName
                 : item.supplierName;
 
-            const selected = Number(item.id) === selectedSourceId;
+            const selected =
+                Number(item.id) === selectedSourceId;
 
             return `
-                <div class="source-option ${selected ? "selected" : ""}"
-                     data-source-id="${item.id}">
+                <div
+                    class="source-option ${selected ? "selected" : ""}"
+                    data-source-id="${item.id}">
+
                     <div>
                         <strong>${safe(number)}</strong>
-                        <small>${safe(name)} · ${date(activeType === "SALES" ? item.salesDate : item.purchaseDate)}</small>
+                        <small>
+                            ${safe(name)} ·
+                            ${date(
+                activeType === "SALES"
+                    ? item.salesDate
+                    : item.purchaseDate
+            )}
+                        </small>
                     </div>
+
                     <b>${money(item.totalAmount)}</b>
                 </div>`;
         }).join("");
     }
 
     async function createInvoice() {
-        if (!selectedSourceId || isCreating) return;
+        const allowed = activeType === "SALES"
+            ? canCreateSalesInvoice
+            : canCreatePurchaseInvoice;
+
+        if (!allowed || !selectedSourceId || isCreating) {
+            return;
+        }
 
         isCreating = true;
+
         el.confirmCreate.disabled = true;
         el.confirmCreate.textContent = "Generating...";
 
@@ -560,19 +711,26 @@
             : `${API.purchaseInvoices}/from-purchase/${selectedSourceId}`;
 
         try {
-            await apiRequest(endpoint, { method: "POST" });
+            await apiRequest(endpoint, {
+                method: "POST"
+            });
 
             el.createModal.hidden = true;
 
             await loadAll();
 
             currentPage = 0;
+
             render();
 
-            showMessage("Invoice generated successfully.", true);
+            showMessage(
+                "Invoice generated successfully.",
+                true
+            );
 
         } catch (error) {
             showCreateMessage(error.message);
+
         } finally {
             isCreating = false;
             el.confirmCreate.disabled = false;
@@ -609,50 +767,86 @@
             ? invoice.salesNumber
             : invoice.purchaseNumber;
 
-        $("details-title").textContent = invoice.invoiceNumber;
+        $("details-title").textContent =
+            invoice.invoiceNumber;
+
         $("details-description").textContent =
             `${isSales ? "Sales" : "Purchase"} invoice details`;
 
         $("document-type").textContent =
             isSales ? "SALES INVOICE" : "PURCHASE INVOICE";
 
-        $("document-number").textContent = invoice.invoiceNumber;
-        $("party-label").textContent = isSales ? "Bill To" : "Supplier";
-        $("document-party").textContent = partyName || "-";
-        $("document-code").textContent = partyCode || "";
-        $("document-phone").textContent = partyPhone || "";
-        $("document-email").textContent = partyEmail || "";
-        $("document-address").textContent = partyAddress || "";
+        $("document-number").textContent =
+            invoice.invoiceNumber;
 
-        $("document-date").textContent = date(invoice.invoiceDate);
-        $("document-reference").textContent = reference || "-";
-        $("document-status").textContent = statusLabel(invoice.status);
+        $("party-label").textContent =
+            isSales ? "Bill To" : "Supplier";
 
-        $("document-total").textContent = money(invoice.totalAmount);
-        $("document-paid").textContent = money(invoice.totalPaid);
-        $("document-credit").textContent = money(invoice.totalCreditApplied);
-        $("document-outstanding").textContent = money(invoice.outstandingAmount);
+        $("document-party").textContent =
+            partyName || "-";
+
+        $("document-code").textContent =
+            partyCode || "";
+
+        $("document-phone").textContent =
+            partyPhone || "";
+
+        $("document-email").textContent =
+            partyEmail || "";
+
+        $("document-address").textContent =
+            partyAddress || "";
+
+        $("document-date").textContent =
+            date(invoice.invoiceDate);
+
+        $("document-reference").textContent =
+            reference || "-";
+
+        $("document-status").textContent =
+            statusLabel(invoice.status);
+
+        $("document-total").textContent =
+            money(invoice.totalAmount);
+
+        $("document-paid").textContent =
+            money(invoice.totalPaid);
+
+        $("document-credit").textContent =
+            money(invoice.totalCreditApplied);
+
+        $("document-outstanding").textContent =
+            money(invoice.outstandingAmount);
 
         const items = invoice.items || [];
 
         $("document-items").innerHTML = items.length
             ? items.map((item, index) => {
-                const unitPrice = isSales ? item.unitPrice : item.unitCost;
+                const unitPrice = isSales
+                    ? item.unitPrice
+                    : item.unitCost;
 
                 return `
                     <tr>
                         <td>${index + 1}</td>
+
                         <td>
                             <strong>${safe(item.productName)}</strong>
                             <br>
                             <small>${safe(item.productCode)}</small>
                         </td>
+
                         <td>${Number(item.quantity || 0)}</td>
                         <td>${money(unitPrice)}</td>
                         <td>${money(item.subtotal)}</td>
                     </tr>`;
             }).join("")
-            : `<tr><td colspan="5" class="table-empty">No invoice items.</td></tr>`;
+            : `
+                <tr>
+                    <td colspan="5" class="table-empty">
+                        No invoice items.
+                    </td>
+                </tr>`;
 
         el.detailsModal.hidden = false;
     }
