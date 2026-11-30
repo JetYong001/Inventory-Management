@@ -1,3 +1,4 @@
+
 const API_BASE_URL = "/api/auth";
 
 const loginForm = document.getElementById("login-form");
@@ -38,33 +39,57 @@ function getErrorMessage(data) {
 }
 
 function saveAuthentication(authData) {
+
   localStorage.removeItem("accessToken");
   localStorage.removeItem("user");
+
   sessionStorage.removeItem("accessToken");
   sessionStorage.removeItem("user");
 
-  const storage = rememberInput.checked ? localStorage : sessionStorage;
+  const storage = rememberInput.checked
+      ? localStorage
+      : sessionStorage;
+
+  const role = String(authData.role || "")
+      .replace(/^ROLE_/i, "")
+      .toUpperCase();
+
+  const mustChangePassword =
+      role !== "ADMIN"
+      && authData.mustChangePassword === true;
 
   storage.setItem("accessToken", authData.accessToken);
+
   storage.setItem("user", JSON.stringify({
     userId: authData.userId,
     fullName: authData.fullName,
     email: authData.email,
     role: authData.role,
-    mustChangePassword: authData.mustChangePassword
+    mustChangePassword: mustChangePassword
   }));
 }
 
 passwordToggle.addEventListener("click", () => {
+
   const isPassword = passwordInput.type === "password";
 
   passwordInput.type = isPassword ? "text" : "password";
+
   passwordToggle.textContent = isPassword ? "Hide" : "Show";
-  passwordToggle.setAttribute("aria-label", isPassword ? "Hide password" : "Show password");
-  passwordToggle.setAttribute("aria-pressed", String(isPassword));
+
+  passwordToggle.setAttribute(
+      "aria-label",
+      isPassword ? "Hide password" : "Show password"
+  );
+
+  passwordToggle.setAttribute(
+      "aria-pressed",
+      String(isPassword)
+  );
 });
 
 loginForm.addEventListener("submit", async (event) => {
+
   event.preventDefault();
   clearMessages();
 
@@ -77,6 +102,7 @@ loginForm.addEventListener("submit", async (event) => {
     emailError.textContent = "Email address is required.";
     emailInput.classList.add("invalid");
     hasError = true;
+
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     emailError.textContent = "Please enter a valid email address.";
     emailInput.classList.add("invalid");
@@ -97,6 +123,7 @@ loginForm.addEventListener("submit", async (event) => {
   loginButton.textContent = "Signing in...";
 
   try {
+
     const response = await fetch(`${API_BASE_URL}/login`, {
       method: "POST",
       headers: {
@@ -115,12 +142,21 @@ loginForm.addEventListener("submit", async (event) => {
     }
 
     if (!data?.accessToken) {
-      throw new Error("Login response does not contain an access token.");
+      throw new Error(
+          "Login response does not contain an access token."
+      );
     }
 
     saveAuthentication(data);
 
-    if (data.mustChangePassword === true) {
+    const role = String(data.role || "")
+        .replace(/^ROLE_/i, "")
+        .toUpperCase();
+
+    if (
+        role !== "ADMIN"
+        && data.mustChangePassword === true
+    ) {
       window.location.replace("/change-password.html");
       return;
     }
@@ -128,10 +164,16 @@ loginForm.addEventListener("submit", async (event) => {
     window.location.replace("/dashboard.html");
 
   } catch (error) {
-    showMessage(error.message || "Something went wrong. Please try again.");
+
+    showMessage(
+        error.message || "Something went wrong. Please try again."
+    );
 
   } finally {
+
     loginButton.disabled = false;
-    loginButton.innerHTML = 'Sign in <span aria-hidden="true">→</span>';
+
+    loginButton.innerHTML =
+        'Sign in <span aria-hidden="true">→</span>';
   }
 });

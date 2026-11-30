@@ -110,6 +110,7 @@ public class SecurityConfig {
     }
 
     private SecretKey createSecretKey(String secretBase64) {
+
         if (secretBase64 == null || secretBase64.isBlank()) {
             throw new IllegalStateException(
                     "JWT_SECRET_BASE64 must be configured"
@@ -167,10 +168,12 @@ public class SecurityConfig {
 
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
+
         JwtAuthenticationConverter converter =
                 new JwtAuthenticationConverter();
 
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
+
             Collection<GrantedAuthority> authorities =
                     new ArrayList<>();
 
@@ -194,15 +197,23 @@ public class SecurityConfig {
     private AuthorizationManager<RequestAuthorizationContext> roleAccess(
             String... allowedRoles
     ) {
+
         Set<String> requiredRoles = Set.of(allowedRoles);
 
         return (authenticationSupplier, context) -> {
+
             Authentication authentication =
                     authenticationSupplier.get();
 
             if (!(authentication instanceof JwtAuthenticationToken jwtAuth)) {
                 return new AuthorizationDecision(false);
             }
+
+            boolean isAdmin = authentication.getAuthorities()
+                    .stream()
+                    .anyMatch(authority ->
+                            ADMIN.equals(authority.getAuthority())
+                    );
 
             boolean passwordChanged = !Boolean.TRUE.equals(
                     jwtAuth.getToken()
@@ -216,7 +227,7 @@ public class SecurityConfig {
                     .anyMatch(requiredRoles::contains);
 
             return new AuthorizationDecision(
-                    passwordChanged && hasRole
+                    hasRole && (isAdmin || passwordChanged)
             );
         };
     }
@@ -343,102 +354,106 @@ public class SecurityConfig {
                         .requestMatchers("/api/grn/**")
                         .access(roleAccess(ADMIN, WAREHOUSE))
 
+                        // Sales
 
-// Sales
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/sales",
-                                        "/api/sales/**"
-                                ).access(roleAccess(ADMIN, SALES))
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/sales",
+                                "/api/sales/**"
+                        ).access(roleAccess(ADMIN, SALES))
 
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/sales-invoices",
-                                        "/api/sales-invoices/**"
-                                ).access(roleAccess(ADMIN, SALES, PURCHASE))
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/sales-invoices",
+                                "/api/sales-invoices/**"
+                        ).access(roleAccess(ADMIN, SALES, PURCHASE))
 
-                                .requestMatchers("/api/sales-invoices/**")
-                                .access(roleAccess(ADMIN, SALES))
+                        .requestMatchers("/api/sales-invoices/**")
+                        .access(roleAccess(ADMIN, SALES))
 
-                                .requestMatchers("/api/sales-returns/**")
-                                .access(roleAccess(ADMIN, SALES))
+                        .requestMatchers("/api/sales-returns/**")
+                        .access(roleAccess(ADMIN, SALES))
 
-                                .requestMatchers("/api/sales-credit-notes/**")
-                                .access(roleAccess(ADMIN, SALES))
+                        .requestMatchers("/api/sales-credit-notes/**")
+                        .access(roleAccess(ADMIN, SALES))
 
-// Customer Credits and Refunds
-                                .requestMatchers("/api/customer-credits/**")
-                                .access(roleAccess(ADMIN, SALES))
+                        // Customer Credits and Refunds
 
-                                .requestMatchers("/api/customer-refunds/**")
-                                .access(roleAccess(ADMIN, SALES))
+                        .requestMatchers("/api/customer-credits/**")
+                        .access(roleAccess(ADMIN, SALES))
 
-// Purchase Returns and Invoices
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/purchase-invoices",
-                                        "/api/purchase-invoices/**"
-                                ).access(roleAccess(ADMIN, SALES, PURCHASE))
+                        .requestMatchers("/api/customer-refunds/**")
+                        .access(roleAccess(ADMIN, SALES))
 
-                                .requestMatchers("/api/purchase-invoices/**")
-                                .access(roleAccess(ADMIN, PURCHASE))
+                        // Purchase Returns and Invoices
 
-                                .requestMatchers("/api/purchase-returns/**")
-                                .access(roleAccess(ADMIN, PURCHASE))
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/purchase-invoices",
+                                "/api/purchase-invoices/**"
+                        ).access(roleAccess(ADMIN, SALES, PURCHASE))
 
-                                .requestMatchers("/api/purchase-credit-notes/**")
-                                .access(roleAccess(ADMIN, PURCHASE))
+                        .requestMatchers("/api/purchase-invoices/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
 
-// Supplier Credits
-                                .requestMatchers("/api/supplier-credits/**")
-                                .access(roleAccess(ADMIN, PURCHASE))
+                        .requestMatchers("/api/purchase-returns/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
 
-// Payments
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/payments/sales-invoice/**"
-                                ).access(roleAccess(ADMIN, SALES))
+                        .requestMatchers("/api/purchase-credit-notes/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
 
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/payments/purchase-invoice/**"
-                                ).access(roleAccess(ADMIN, PURCHASE))
+                        // Supplier Credits
 
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/payments",
-                                        "/api/payments/{paymentId}"
-                                ).access(roleAccess(ADMIN, SALES, PURCHASE))
+                        .requestMatchers("/api/supplier-credits/**")
+                        .access(roleAccess(ADMIN, PURCHASE))
 
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/payments/sales-invoice/**"
-                                ).access(roleAccess(ADMIN, SALES))
+                        // Payments
 
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/payments/purchase-invoice/**"
-                                ).access(roleAccess(ADMIN, PURCHASE))
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/payments/sales-invoice/**"
+                        ).access(roleAccess(ADMIN, SALES))
 
-                                .requestMatchers("/api/payments/**")
-                                .access(roleAccess(ADMIN))
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/payments/purchase-invoice/**"
+                        ).access(roleAccess(ADMIN, PURCHASE))
 
-// Outstanding
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/outstanding/customers"
-                                ).access(roleAccess(ADMIN, SALES))
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/payments",
+                                "/api/payments/{paymentId}"
+                        ).access(roleAccess(ADMIN, SALES, PURCHASE))
 
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/outstanding/suppliers"
-                                ).access(roleAccess(ADMIN, PURCHASE))
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/payments/sales-invoice/**"
+                        ).access(roleAccess(ADMIN, SALES))
 
-                                .requestMatchers("/api/outstanding/**")
-                                .access(roleAccess(ADMIN))
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/payments/purchase-invoice/**"
+                        ).access(roleAccess(ADMIN, PURCHASE))
 
+                        .requestMatchers("/api/payments/**")
+                        .access(roleAccess(ADMIN))
 
-                                // Reports
+                        // Outstanding
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/outstanding/customers"
+                        ).access(roleAccess(ADMIN, SALES))
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/outstanding/suppliers"
+                        ).access(roleAccess(ADMIN, PURCHASE))
+
+                        .requestMatchers("/api/outstanding/**")
+                        .access(roleAccess(ADMIN))
+
+                        // Reports
 
                         .requestMatchers("/api/reports/**")
                         .access(roleAccess(ADMIN))
@@ -479,6 +494,7 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
+
         CorsConfiguration configuration =
                 new CorsConfiguration();
 

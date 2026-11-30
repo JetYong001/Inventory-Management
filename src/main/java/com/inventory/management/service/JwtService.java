@@ -1,6 +1,8 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.entity.User;
+import com.inventory.management.enums.UserRole;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -32,6 +34,10 @@ public class JwtService {
 
         Instant issuedAt = Instant.now();
 
+        boolean mustChangePassword =
+                user.getRole() != UserRole.ADMIN
+                        && Boolean.TRUE.equals(user.getMustChangePassword());
+
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("smartstock")
                 .subject(user.getEmail())
@@ -43,9 +49,7 @@ public class JwtService {
                 )
                 .claim(
                         "mustChangePassword",
-                        Boolean.TRUE.equals(
-                                user.getMustChangePassword()
-                        )
+                        mustChangePassword
                 )
                 .build();
 

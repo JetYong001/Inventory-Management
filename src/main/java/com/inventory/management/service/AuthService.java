@@ -1,9 +1,11 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.AuthRequest;
 import com.inventory.management.dto.request.ChangePasswordRequest;
 import com.inventory.management.dto.response.AuthResponse;
 import com.inventory.management.entity.User;
+import com.inventory.management.enums.UserRole;
 import com.inventory.management.repository.UserRepository;
 
 import org.springframework.http.HttpStatus;
@@ -38,8 +40,6 @@ public class AuthService {
         this.jwtService = jwtService;
     }
 
-    // LOGIN
-
     public AuthResponse login(AuthRequest request) {
 
         String email = request.getEmail()
@@ -54,7 +54,6 @@ public class AuthService {
                     )
             );
         } catch (AuthenticationException exception) {
-            // Use a generic message for invalid credentials and inactive users.
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Invalid email or password"
@@ -73,8 +72,6 @@ public class AuthService {
 
         return createAuthResponse(user);
     }
-
-    // CHANGE PASSWORD
 
     public AuthResponse changePassword(
             String email,
@@ -131,11 +128,14 @@ public class AuthService {
 
         User savedUser = userRepository.save(user);
 
-        // Return a refreshed token containing mustChangePassword=false.
         return createAuthResponse(savedUser);
     }
 
     private AuthResponse createAuthResponse(User user) {
+
+        boolean mustChangePassword =
+                user.getRole() != UserRole.ADMIN
+                        && Boolean.TRUE.equals(user.getMustChangePassword());
 
         String token = jwtService.generateToken(user);
 
@@ -147,7 +147,7 @@ public class AuthService {
                 user.getFullName(),
                 user.getEmail(),
                 user.getRole(),
-                Boolean.TRUE.equals(user.getMustChangePassword())
+                mustChangePassword
         );
     }
 }

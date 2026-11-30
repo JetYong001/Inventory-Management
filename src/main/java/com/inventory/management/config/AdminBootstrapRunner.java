@@ -1,3 +1,4 @@
+
 package com.inventory.management.config;
 
 import com.inventory.management.entity.User;
@@ -42,12 +43,10 @@ public class AdminBootstrapRunner implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
 
-        // Do nothing unless explicitly enabled.
         if (!enabled) {
             return;
         }
 
-        // Do not create another bootstrap account if an active admin exists.
         if (userRepository.countByRoleAndActiveTrue(
                 UserRole.ADMIN
         ) > 0) {
@@ -88,9 +87,7 @@ public class AdminBootstrapRunner implements ApplicationRunner {
         );
         admin.setRole(UserRole.ADMIN);
         admin.setActive(true);
-
-        // The first login must change the initial password.
-        admin.setMustChangePassword(true);
+        admin.setMustChangePassword(false);
 
         userRepository.save(admin);
     }

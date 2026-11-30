@@ -1,3 +1,4 @@
+
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.UserCreateRequest;
@@ -35,8 +36,6 @@ public class UserService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    // CREATE USER
-
     public UserResponse createUser(UserCreateRequest request) {
 
         String email = normalizeEmail(request.getEmail());
@@ -64,12 +63,13 @@ public class UserService {
         );
         user.setRole(request.getRole());
         user.setActive(true);
-        user.setMustChangePassword(true);
+
+        user.setMustChangePassword(
+                request.getRole() != UserRole.ADMIN
+        );
 
         return convertToResponse(userRepository.save(user));
     }
-
-    // READ / SEARCH USERS
 
     @Transactional(readOnly = true)
     public Page<UserResponse> getUsers(
@@ -78,6 +78,7 @@ public class UserService {
             int page,
             int size
     ) {
+
         if (page < 0) {
             throw new IllegalArgumentException(
                     "Page cannot be negative"
@@ -106,19 +107,16 @@ public class UserService {
         ).map(this::convertToResponse);
     }
 
-    // READ USER BY ID
-
     @Transactional(readOnly = true)
     public UserResponse getUserById(Long id) {
         return convertToResponse(findUserById(id));
     }
 
-    // UPDATE USER PROFILE
-
     public UserResponse updateUser(
             Long id,
             UserUpdateRequest request
     ) {
+
         User user = findUserById(id);
 
         String newEmail = normalizeEmail(request.getEmail());
@@ -132,7 +130,6 @@ public class UserService {
             );
         }
 
-        // Do not demote the last active administrator.
         if (Boolean.TRUE.equals(user.getActive())
                 && user.getRole() == UserRole.ADMIN
                 && request.getRole() != UserRole.ADMIN
@@ -152,8 +149,6 @@ public class UserService {
         return convertToResponse(userRepository.save(user));
     }
 
-    // DEACTIVATE USER (SOFT DELETE)
-
     public void deactivateUser(Long id) {
 
         User user = findUserById(id);
@@ -164,7 +159,6 @@ public class UserService {
             );
         }
 
-        // Keep at least one active administrator.
         if (user.getRole() == UserRole.ADMIN
                 && userRepository.countByRoleAndActiveTrue(
                 UserRole.ADMIN
@@ -178,8 +172,6 @@ public class UserService {
         user.setActive(false);
         userRepository.save(user);
     }
-
-    // REACTIVATE USER
 
     public UserResponse reactivateUser(Long id) {
 
@@ -196,8 +188,6 @@ public class UserService {
         return convertToResponse(userRepository.save(user));
     }
 
-    // FIND USER OR THROW ERROR
-
     private User findUserById(Long id) {
 
         if (id == null || id <= 0) {
@@ -212,8 +202,6 @@ public class UserService {
                 ));
     }
 
-    // NORMALIZE EMAIL
-
     private String normalizeEmail(String email) {
 
         if (email == null || email.isBlank()) {
@@ -225,8 +213,6 @@ public class UserService {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
-    // ENTITY TO RESPONSE DTO
-
     private UserResponse convertToResponse(User user) {
 
         UserResponse response = new UserResponse();
@@ -236,9 +222,12 @@ public class UserService {
         response.setEmail(user.getEmail());
         response.setRole(user.getRole());
         response.setActive(user.getActive());
+
         response.setMustChangePassword(
-                user.getMustChangePassword()
+                user.getRole() != UserRole.ADMIN
+                        && Boolean.TRUE.equals(user.getMustChangePassword())
         );
+
         response.setCreatedAt(user.getCreatedAt());
 
         return response;
