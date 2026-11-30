@@ -7,7 +7,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     if (!sidebarContainer) return;
 
-    const STORAGE_KEY = "smartstock-sidebar-collapsed";
+    const COLLAPSE_KEY = "smartstock-sidebar-collapsed";
+    const SCROLL_KEY = "smartstock-sidebar-scroll";
     const MOBILE_BREAKPOINT = 760;
 
     const PUBLIC_PAGES = [
@@ -31,12 +32,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     function getToken() {
-        return localStorage.getItem("accessToken") ||
-            sessionStorage.getItem("accessToken");
+        return (
+            localStorage.getItem("accessToken") ||
+            sessionStorage.getItem("accessToken")
+        );
     }
 
     function normalizeRole(value) {
-
         if (value && typeof value === "object") {
             value =
                 value.name ||
@@ -52,11 +54,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     function clearAuthentication() {
-
-        [
-            "accessToken",
-            "user"
-        ].forEach(key => {
+        ["accessToken", "user"].forEach(key => {
             localStorage.removeItem(key);
             sessionStorage.removeItem(key);
         });
@@ -64,16 +62,13 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const user = getLoggedInUser();
     const token = getToken();
-
     const role = normalizeRole(user?.role);
 
     const currentPage =
         window.location.pathname.split("/").pop() ||
         "dashboard.html";
 
-    if (PUBLIC_PAGES.includes(currentPage)) {
-        return;
-    }
+    if (PUBLIC_PAGES.includes(currentPage)) return;
 
     if (!token || !user || !role) {
         clearAuthentication();
@@ -89,7 +84,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
 
     const PAGE_PERMISSIONS = {
-
         "dashboard.html": [
             "ADMIN",
             "WAREHOUSE_STAFF",
@@ -98,7 +92,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         ],
 
         "users.html": ["ADMIN"],
-
         "reports.html": ["ADMIN"],
 
         "products.html": [
@@ -204,7 +197,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     ];
 
     function isAllowed(page) {
-
         const allowedRoles = PAGE_PERMISSIONS[page];
 
         return Boolean(
@@ -214,16 +206,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     function redirectToDefault() {
-
         window.location.replace(
             DEFAULT_PAGE[role] || "/login.html"
         );
     }
 
-    // Force password change before accessing other pages.
-
     if (user.mustChangePassword === true) {
-
         if (currentPage !== "change-password.html") {
             window.location.replace("/change-password.html");
         }
@@ -236,15 +224,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         return;
     }
 
-    // Protect direct URL access.
-
     if (!isAllowed(currentPage)) {
         redirectToDefault();
         return;
     }
 
     try {
-
         const response = await fetch(
             "/components/sidebar/sidebar.html"
         );
@@ -258,7 +243,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         sidebarContainer.outerHTML = html.trim();
 
         const sidebar = document.querySelector("#sidebar");
-        const nav = sidebar?.querySelector(".side-nav");
+        const nav = document.querySelector("#sidebar-navigation");
 
         const collapseButton = document.querySelector(
             "#sidebar-collapse-button"
@@ -270,12 +255,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             throw new Error("Sidebar elements not found.");
         }
 
-        // Preserve existing navigation elements and their icons.
+        // Preserve existing navigation icons.
 
         const existingLinks = new Map();
 
         nav.querySelectorAll(".side-nav__item").forEach(link => {
-
             const href = link.getAttribute("href");
 
             if (href) {
@@ -286,10 +270,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
         });
 
-        // Create missing navigation links using existing CSS classes.
+        // Create a fallback navigation link.
 
         function createNavLink(label, page) {
-
             const link = document.createElement("a");
 
             link.className = "side-nav__item";
@@ -326,12 +309,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             return link;
         }
 
-        // Rebuild navigation order without changing its visual styling.
+        // Build role-based navigation.
 
         const fragment = document.createDocumentFragment();
 
         NAV_ITEMS.forEach(([label, page]) => {
-
             if (!isAllowed(page)) return;
 
             const link =
@@ -345,7 +327,48 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         nav.replaceChildren(fragment);
 
-        // Set correct landing page.
+        // Preserve the Sidebar scroll position across page navigation.
+
+        function saveSidebarScroll() {
+            sessionStorage.setItem(
+                SCROLL_KEY,
+                String(nav.scrollTop)
+            );
+        }
+
+        function restoreSidebarScroll() {
+            const savedScroll = sessionStorage.getItem(SCROLL_KEY);
+
+            if (savedScroll === null) return;
+
+            const scrollPosition = Number(savedScroll);
+
+            if (!Number.isFinite(scrollPosition)) return;
+
+            requestAnimationFrame(() => {
+                nav.scrollTop = scrollPosition;
+            });
+        }
+
+        nav.addEventListener("scroll", saveSidebarScroll, {
+            passive: true
+        });
+
+        // Save before navigating to another page.
+
+        nav.addEventListener("click", event => {
+            const link = event.target.closest("a.side-nav__item");
+
+            if (!link) return;
+
+            saveSidebarScroll();
+        });
+
+        window.addEventListener("pagehide", saveSidebarScroll);
+
+        restoreSidebarScroll();
+
+        // Set the brand landing page.
 
         const brandLink = sidebar.querySelector(".sidebar-brand");
 
@@ -353,20 +376,18 @@ document.addEventListener("DOMContentLoaded", async () => {
             brandLink.href = DEFAULT_PAGE[role];
         }
 
-        // Active navigation.
+        // Highlight current page.
 
         nav.querySelectorAll(".side-nav__item").forEach(link => {
-
             const page = link.getAttribute("href")
                 .split("/")
                 .pop();
 
-            link.classList.toggle(
-                "is-active",
-                page === currentPage
-            );
+            const active = page === currentPage;
 
-            if (page === currentPage) {
+            link.classList.toggle("is-active", active);
+
+            if (active) {
                 link.setAttribute("aria-current", "page");
             } else {
                 link.removeAttribute("aria-current");
@@ -378,9 +399,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         const logoutLink = sidebar.querySelector(".sidebar-logout");
 
         logoutLink?.addEventListener("click", event => {
-
             event.preventDefault();
 
+            sessionStorage.removeItem(SCROLL_KEY);
             clearAuthentication();
 
             window.location.replace("/login.html");
@@ -392,7 +413,6 @@ document.addEventListener("DOMContentLoaded", async () => {
             window.innerWidth <= MOBILE_BREAKPOINT;
 
         function setCollapsed(collapsed, save = true) {
-
             document.body.classList.toggle(
                 "sidebar-collapsed",
                 collapsed
@@ -416,24 +436,22 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             if (save) {
                 localStorage.setItem(
-                    STORAGE_KEY,
+                    COLLAPSE_KEY,
                     String(collapsed)
                 );
             }
         }
 
         setCollapsed(
-            localStorage.getItem(STORAGE_KEY) === "true",
+            localStorage.getItem(COLLAPSE_KEY) === "true",
             false
         );
 
         collapseButton.addEventListener("click", () => {
-
             if (isMobile()) return;
 
-            const collapsed = document.body.classList.contains(
-                "sidebar-collapsed"
-            );
+            const collapsed =
+                document.body.classList.contains("sidebar-collapsed");
 
             setCollapsed(!collapsed);
         });
@@ -441,9 +459,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Mobile navigation.
 
         if (menuButton) {
-
             menuButton.addEventListener("click", () => {
-
                 const isOpen = sidebar.classList.toggle("is-open");
 
                 menuButton.setAttribute(
@@ -461,7 +477,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         document.addEventListener("click", event => {
-
             if (
                 !isMobile() ||
                 !sidebar.classList.contains("is-open")
@@ -485,9 +500,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
         window.addEventListener("resize", () => {
-
             if (!isMobile()) {
-
                 sidebar.classList.remove("is-open");
 
                 menuButton?.setAttribute(
@@ -498,7 +511,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
     } catch (error) {
-
         console.error(
             "Sidebar initialization failed:",
             error
