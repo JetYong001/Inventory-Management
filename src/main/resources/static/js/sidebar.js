@@ -25,103 +25,40 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const PAGE_PERMISSIONS = {
         "dashboard.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
         ],
-
         "users.html": ["ADMIN"],
         "reports.html": ["ADMIN"],
 
         "products.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
         ],
-
         "categories.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
         ],
-
         "business-partners.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
         ],
 
-        "sales-orders.html": [
-            "ADMIN",
-            "SALES_STAFF"
-        ],
-
-        "sales-returns.html": [
-            "ADMIN",
-            "SALES_STAFF"
-        ],
+        "sales-orders.html": ["ADMIN", "SALES_STAFF"],
+        "sales-returns.html": ["ADMIN", "SALES_STAFF"],
 
         "purchases.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF",
-            "PURCHASE_STAFF"
+            "ADMIN", "WAREHOUSE_STAFF", "PURCHASE_STAFF"
         ],
+        "purchase-returns.html": ["ADMIN", "PURCHASE_STAFF"],
 
-        "purchase-returns.html": [
-            "ADMIN",
-            "PURCHASE_STAFF"
-        ],
+        "stock.html": ["ADMIN", "WAREHOUSE_STAFF"],
 
-        "stock.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF"
-        ],
-
-        "invoices.html": [
-            "ADMIN",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
-        ],
-
-        "payments.html": [
-            "ADMIN",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
-        ],
-
-        "outstanding.html": [
-            "ADMIN",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
-        ],
-
-        "credits.html": [
-            "ADMIN",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
-        ],
-
-        "credit-notes.html": [
-            "ADMIN",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
-        ],
-
-        "refunds.html": [
-            "ADMIN",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
-        ],
+        "invoices.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
+        "payments.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
+        "outstanding.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
+        "credits.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
+        "credit-notes.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
+        "refunds.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
 
         "change-password.html": [
-            "ADMIN",
-            "WAREHOUSE_STAFF",
-            "SALES_STAFF",
-            "PURCHASE_STAFF"
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
         ]
     };
 
@@ -145,25 +82,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         ["User Management", "users.html"]
     ];
 
-    function getLoggedInUser() {
-        const userData =
-            localStorage.getItem("user") ||
-            sessionStorage.getItem("user");
+    function getStoredValue(key) {
+        return localStorage.getItem(key) || sessionStorage.getItem(key);
+    }
 
-        if (!userData) return null;
+    function getLoggedInUser() {
+        const raw = getStoredValue("user");
+
+        if (!raw) return null;
 
         try {
-            return JSON.parse(userData);
+            return JSON.parse(raw);
         } catch {
             return null;
         }
     }
 
     function getToken() {
-        return (
-            localStorage.getItem("accessToken") ||
-            sessionStorage.getItem("accessToken")
-        );
+        return getStoredValue("accessToken");
     }
 
     function normalizeRole(value) {
@@ -182,28 +118,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     function clearAuthentication() {
-        [
-            "accessToken",
-            "user"
-        ].forEach(key => {
+        ["accessToken", "user"].forEach(key => {
             localStorage.removeItem(key);
             sessionStorage.removeItem(key);
         });
     }
 
     function redirectToDefault(role) {
-        window.location.replace(
-            DEFAULT_PAGE[role] || "/login.html"
-        );
+        window.location.replace(DEFAULT_PAGE[role] || "/login.html");
     }
 
     function isAllowed(page, role) {
-        const allowedRoles = PAGE_PERMISSIONS[page];
-
-        return Boolean(
-            allowedRoles &&
-            allowedRoles.includes(role)
-        );
+        return PAGE_PERMISSIONS[page]?.includes(role) === true;
     }
 
     const user = getLoggedInUser();
@@ -211,8 +137,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const role = normalizeRole(user?.role);
 
     const currentPage =
-        window.location.pathname.split("/").pop() ||
-        "dashboard.html";
+        window.location.pathname.split("/").pop() || "dashboard.html";
 
     if (PUBLIC_PAGES.includes(currentPage)) return;
 
@@ -240,52 +165,41 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     try {
-        const response = await fetch(
-            "/components/sidebar/sidebar.html",
-            {
-                method: "GET",
-                cache: "no-cache"
-            }
-        );
+        const response = await fetch("/components/sidebar/sidebar.html", {
+            method: "GET",
+            cache: "no-cache"
+        });
 
         if (!response.ok) {
             throw new Error("Unable to load sidebar.");
         }
 
-        const html = await response.text();
-
-        sidebarContainer.outerHTML = html.trim();
+        sidebarContainer.outerHTML = (await response.text()).trim();
 
         const sidebar = document.querySelector("#sidebar");
         const nav = document.querySelector("#sidebar-navigation");
-        const collapseButton = document.querySelector(
-            "#sidebar-collapse-button"
-        );
+        const collapseButton = document.querySelector("#sidebar-collapse-button");
         const menuButton = document.querySelector("#menu-button");
+        const logoutLink = sidebar?.querySelector(".sidebar-logout");
 
         if (!sidebar || !nav || !collapseButton) {
             throw new Error("Sidebar elements not found.");
         }
 
-        const isMobile = () =>
-            window.innerWidth <= MOBILE_BREAKPOINT;
+        const isMobile = () => window.innerWidth <= MOBILE_BREAKPOINT;
 
         /*
          * ROLE-BASED NAVIGATION
-         * Reuse existing HTML links and SVG icons.
          */
 
         const existingLinks = new Map();
 
         nav.querySelectorAll(".side-nav__item").forEach(link => {
-            const href = link.getAttribute("href");
+            const page = link.getAttribute("href")?.split("/").pop();
 
-            if (!href) return;
-
-            existingLinks.set(
-                href.split("/").pop(),
-                link
-            );
+            if (page) {
+                existingLinks.set(page, link);
+            }
         });
 
         const fragment = document.createDocumentFragment();
@@ -295,14 +209,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             const link = existingLinks.get(page);
 
-            if (!link) {
-                console.warn("Sidebar link not found:", page);
-                return;
-            }
+            if (!link) return;
 
-            link.hidden = false;
             link.href = "/" + page;
             link.title = label;
+            link.hidden = false;
 
             fragment.appendChild(link);
         });
@@ -327,7 +238,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
 
         /*
-         * BRAND HOME PAGE
+         * BRAND HOME
          */
 
         const brandLink = sidebar.querySelector(".sidebar-brand");
@@ -341,72 +252,45 @@ document.addEventListener("DOMContentLoaded", async () => {
          */
 
         function saveSidebarScroll() {
-            sessionStorage.setItem(
-                SCROLL_KEY,
-                String(nav.scrollTop)
-            );
+            sessionStorage.setItem(SCROLL_KEY, String(nav.scrollTop));
         }
 
         function restoreSidebarScroll() {
-            const savedScroll = sessionStorage.getItem(SCROLL_KEY);
+            const saved = sessionStorage.getItem(SCROLL_KEY);
 
-            if (savedScroll === null) return;
+            if (saved === null) return;
 
-            const position = Number(savedScroll);
+            const position = Number(saved);
 
             if (!Number.isFinite(position)) return;
 
             requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    nav.scrollTop = position;
-                });
+                nav.scrollTop = position;
             });
         }
 
-        nav.addEventListener(
-            "scroll",
-            saveSidebarScroll,
-            { passive: true }
-        );
-
-        nav.addEventListener("click", event => {
-            const link = event.target.closest("a.side-nav__item");
-
-            if (!link) return;
-
-            saveSidebarScroll();
+        nav.addEventListener("scroll", saveSidebarScroll, {
+            passive: true
         });
 
         window.addEventListener("pagehide", saveSidebarScroll);
 
+        nav.addEventListener("click", event => {
+            if (event.target.closest(".side-nav__item")) {
+                saveSidebarScroll();
+            }
+        });
+
         restoreSidebarScroll();
 
         /*
-         * LOGOUT
-         */
-
-        const logoutLink = sidebar.querySelector(".sidebar-logout");
-
-        logoutLink?.addEventListener("click", event => {
-            event.preventDefault();
-
-            sessionStorage.removeItem(SCROLL_KEY);
-            localStorage.removeItem(COLLAPSE_KEY);
-
-            clearAuthentication();
-
-            window.location.replace("/login.html");
-        });
-
-        /*
          * COLLAPSE / EXPAND
+         * Only the button click changes the collapsed state.
+         * No mouseenter or mouseleave state changes.
          */
 
         function setCollapsed(collapsed, save = true) {
-            document.body.classList.toggle(
-                "sidebar-collapsed",
-                collapsed
-            );
+            document.body.classList.toggle("sidebar-collapsed", collapsed);
 
             collapseButton.setAttribute(
                 "aria-expanded",
@@ -423,10 +307,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 : "Collapse sidebar";
 
             if (save) {
-                localStorage.setItem(
-                    COLLAPSE_KEY,
-                    String(collapsed)
-                );
+                localStorage.setItem(COLLAPSE_KEY, String(collapsed));
             }
         }
 
@@ -438,36 +319,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         collapseButton.addEventListener("click", () => {
             if (isMobile()) return;
 
-            const collapsed =
+            const currentlyCollapsed =
                 document.body.classList.contains("sidebar-collapsed");
 
-            setCollapsed(!collapsed);
+            setCollapsed(!currentlyCollapsed);
         });
 
         /*
-         * HOVER TO EXPAND COLLAPSED SIDEBAR
+         * LOGOUT
          */
 
-        sidebar.addEventListener("mouseenter", () => {
-            if (isMobile()) return;
+        logoutLink?.addEventListener("click", event => {
+            event.preventDefault();
 
-            const saved =
-                localStorage.getItem(COLLAPSE_KEY) === "true";
+            sessionStorage.removeItem(SCROLL_KEY);
+            localStorage.removeItem(COLLAPSE_KEY);
 
-            if (saved) {
-                setCollapsed(false, false);
-            }
-        });
+            clearAuthentication();
 
-        sidebar.addEventListener("mouseleave", () => {
-            if (isMobile()) return;
-
-            const saved =
-                localStorage.getItem(COLLAPSE_KEY) === "true";
-
-            if (saved) {
-                setCollapsed(true, false);
-            }
+            window.location.replace("/login.html");
         });
 
         /*
@@ -478,10 +348,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             menuButton.addEventListener("click", () => {
                 const isOpen = sidebar.classList.toggle("is-open");
 
-                menuButton.setAttribute(
-                    "aria-expanded",
-                    String(isOpen)
-                );
+                menuButton.setAttribute("aria-expanded", String(isOpen));
 
                 menuButton.setAttribute(
                     "aria-label",
@@ -491,10 +358,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         document.addEventListener("click", event => {
-            if (
-                !isMobile() ||
-                !sidebar.classList.contains("is-open")
-            ) {
+            if (!isMobile() || !sidebar.classList.contains("is-open")) {
                 return;
             }
 
@@ -506,21 +370,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
 
             sidebar.classList.remove("is-open");
-
-            menuButton?.setAttribute(
-                "aria-expanded",
-                "false"
-            );
+            menuButton?.setAttribute("aria-expanded", "false");
         });
 
         window.addEventListener("resize", () => {
             if (!isMobile()) {
                 sidebar.classList.remove("is-open");
-
-                menuButton?.setAttribute(
-                    "aria-expanded",
-                    "false"
-                );
+                menuButton?.setAttribute("aria-expanded", "false");
             }
         });
 
