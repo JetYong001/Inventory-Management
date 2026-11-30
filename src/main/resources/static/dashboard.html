@@ -4,13 +4,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="SmartStock inventory management dashboard">
+  <meta name="description" content="SmartStock business dashboard">
   <title>Dashboard | SmartStock</title>
+
   <script src="/js/auth.js"></script>
+
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/dashboard.css">
   <link rel="stylesheet" href="/css/sidebar.css">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
+
 <body>
 
 <div class="app-shell">
@@ -19,9 +26,11 @@
 
   <main class="dashboard-main">
 
+    <!-- HEADER -->
     <header class="dashboard-header">
 
       <div class="header-left">
+
         <button class="menu-button"
                 id="menu-button"
                 type="button"
@@ -32,33 +41,29 @@
         </button>
 
         <div class="page-heading">
-          <div class="workspace-label">
-            <span class="workspace-indicator"></span>
-            COMPANY WORKSPACE
-          </div>
-
+          <span class="breadcrumb">WORKSPACE <span>/</span> OVERVIEW</span>
           <h1>Dashboard</h1>
-          <p class="welcome-text">
-            Welcome back, Admin. Here's your business overview.
-          </p>
+          <p>Here's what's happening across your business.</p>
         </div>
+
       </div>
 
       <div class="header-actions">
 
         <div class="company-profile">
-          <div class="company-avatar">A</div>
+          <div class="company-avatar">S</div>
 
           <div class="company-details">
-            <strong>Acme Stationery Sdn. Bhd.</strong>
-            <span>Company Admin</span>
+            <strong>SmartStock</strong>
+            <span>Business workspace</span>
           </div>
-
-          <span class="profile-chevron">⌄</span>
         </div>
 
         <label class="date-control" for="range-select">
-          <span class="date-icon">▦</span>
+          <svg viewBox="0 0 24 24" fill="none">
+            <rect x="3" y="5" width="18" height="16" rx="2"/>
+            <path d="M16 3v4M8 3v4M3 10h18"/>
+          </svg>
 
           <select id="range-select">
             <option value="1">Current Month</option>
@@ -66,53 +71,50 @@
             <option value="6" selected>Last 6 Months</option>
             <option value="12">Last 12 Months</option>
           </select>
-
-          <span class="select-chevron">⌄</span>
         </label>
 
       </div>
+
     </header>
 
 
+    <!-- OVERVIEW -->
     <section class="dashboard-intro">
+
       <div>
-        <span class="intro-label">BUSINESS OVERVIEW</span>
-        <h2>Your inventory at a glance</h2>
-        <p>
-          Monitor stock levels, sales performance and purchasing activity.
-        </p>
+        <span class="intro-label">BUSINESS SUMMARY</span>
+        <h2>Overview</h2>
       </div>
 
       <div class="live-indicator">
         <span></span>
-        Inventory overview
+        Live inventory data
       </div>
+
     </section>
 
 
-    <section class="metric-grid" aria-label="Business summary">
+    <!-- BUSINESS METRICS -->
+    <section class="metric-grid">
 
       <article class="metric-card metric-card--stock">
 
         <div class="metric-top">
+          <span class="metric-label">Total stock units</span>
+
           <div class="metric-icon">
             <svg viewBox="0 0 24 24" fill="none">
-              <path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5v-9Z"/>
-              <path d="M3.8 7.7 12 12l8.2-4.3M12 12v9M7.5 5.4l8.4 4.5"/>
+              <path d="m12 3 9 5-9 5-9-5 9-5Z"/>
+              <path d="m3 8 9 5 9-5M3 8v8l9 5 9-5V8M12 13v8"/>
             </svg>
           </div>
-
-          <span class="metric-tag">INVENTORY</span>
         </div>
 
-        <div class="metric-label">Total stock units</div>
         <strong class="metric-value">—</strong>
 
         <div class="metric-footer">
           <span class="metric-footer-dot"></span>
-          <small class="trend">
-            <span>Loading inventory...</span>
-          </small>
+          <small class="trend">Loading inventory...</small>
         </div>
 
       </article>
@@ -121,25 +123,21 @@
       <article class="metric-card metric-card--sales">
 
         <div class="metric-top">
+          <span class="metric-label">Total sales</span>
+
           <div class="metric-icon">
             <svg viewBox="0 0 24 24" fill="none">
-              <path d="M4 19V5M4 19h17"/>
-              <path d="m7 15 4-4 3 2 6-7"/>
-              <path d="M15.5 6H20v4.5"/>
+              <path d="M3 17 9 11l4 4 8-9"/>
+              <path d="M15 6h6v6"/>
             </svg>
           </div>
-
-          <span class="metric-tag">REVENUE</span>
         </div>
 
-        <div class="metric-label">Total sales</div>
         <strong class="metric-value">—</strong>
 
         <div class="metric-footer">
           <span class="metric-footer-dot"></span>
-          <small class="trend">
-            <span>Loading sales...</span>
-          </small>
+          <small class="trend">Loading sales...</small>
         </div>
 
       </article>
@@ -148,25 +146,22 @@
       <article class="metric-card metric-card--purchases">
 
         <div class="metric-top">
+          <span class="metric-label">Total purchases</span>
+
           <div class="metric-icon">
             <svg viewBox="0 0 24 24" fill="none">
-              <path d="M4 7h16l-1.5 13h-13L4 7Z"/>
+              <path d="M4 8h16l-1.5 12h-13L4 8Z"/>
               <path d="M8 9V6a4 4 0 0 1 8 0v3"/>
-              <path d="M9 13h6"/>
+              <path d="M9 14h6"/>
             </svg>
           </div>
-
-          <span class="metric-tag">PURCHASING</span>
         </div>
 
-        <div class="metric-label">Total purchases</div>
         <strong class="metric-value">—</strong>
 
         <div class="metric-footer">
           <span class="metric-footer-dot"></span>
-          <small class="trend">
-            <span>Loading purchases...</span>
-          </small>
+          <small class="trend">Loading purchases...</small>
         </div>
 
       </article>
@@ -175,24 +170,21 @@
       <article class="metric-card metric-card--value">
 
         <div class="metric-top">
+          <span class="metric-label">Inventory value</span>
+
           <div class="metric-icon">
             <svg viewBox="0 0 24 24" fill="none">
-              <rect x="3.5" y="5" width="17" height="14" rx="2"/>
-              <path d="M3.5 9h17M8 14h3M15 14h2"/>
+              <rect x="3" y="5" width="18" height="14" rx="2"/>
+              <path d="M3 10h18M8 15h4"/>
             </svg>
           </div>
-
-          <span class="metric-tag">ASSET VALUE</span>
         </div>
 
-        <div class="metric-label">Inventory value</div>
         <strong class="metric-value">—</strong>
 
         <div class="metric-footer">
           <span class="metric-footer-dot"></span>
-          <small class="trend">
-            <span>Current stock value at cost</span>
-          </small>
+          <small class="trend">Current stock value at cost</small>
         </div>
 
       </article>
@@ -200,33 +192,32 @@
     </section>
 
 
+    <!-- ANALYTICS -->
     <section class="dashboard-section">
 
       <div class="section-heading">
         <div>
-          <span class="section-kicker">PERFORMANCE</span>
-          <h2>Business analytics</h2>
-          <p>Track your sales and purchasing performance.</p>
+          <span class="section-kicker">FINANCIAL PERFORMANCE</span>
+          <h2>Sales & purchasing</h2>
+          <p>Compare your sales revenue against purchasing expenditure.</p>
         </div>
       </div>
 
 
       <div class="dashboard-charts">
 
+        <!-- SALES CHART -->
         <article class="chart-card chart-card--wide">
 
           <div class="chart-heading">
 
             <div>
-              <div class="chart-title-row">
-                <h2>Sales vs purchases</h2>
-                <span class="chart-info">i</span>
-              </div>
-
-              <p>Revenue and purchasing activity over time</p>
+              <h3>Business performance</h3>
+              <p>Sales and purchases over time</p>
             </div>
 
             <div class="chart-legend">
+
                             <span>
                                 <i class="legend-dot legend-dot--sales"></i>
                                 Sales
@@ -236,6 +227,7 @@
                                 <i class="legend-dot legend-dot--purchases"></i>
                                 Purchases
                             </span>
+
             </div>
 
           </div>
@@ -245,24 +237,24 @@
           <div class="chart-canvas chart-canvas--line">
             <canvas id="sales-purchases-chart"
                     role="img"
-                    aria-label="Monthly sales and purchases chart"></canvas>
+                    aria-label="Sales and purchases performance"></canvas>
           </div>
 
         </article>
 
 
+        <!-- STOCK CHART -->
         <article class="chart-card chart-card--stock">
 
           <div class="chart-heading">
-            <div>
-              <div class="chart-title-row">
-                <h2>Stock status</h2>
-              </div>
 
-              <p>Current inventory distribution</p>
+            <div>
+              <h3>Inventory health</h3>
+              <p>Current stock distribution</p>
             </div>
 
-            <span class="stock-status-badge">Live overview</span>
+            <span class="stock-status-badge">LIVE</span>
+
           </div>
 
           <div class="chart-divider"></div>
@@ -313,8 +305,7 @@
           </div>
 
           <div class="stock-card-footer">
-            <span class="stock-footer-icon">✓</span>
-            Stock distribution overview
+            Stock distribution across your products
           </div>
 
         </article>
@@ -325,13 +316,14 @@
 
 
     <footer class="dashboard-footer">
-      <span>SmartStock Inventory Management System</span>
-      <span>Company Workspace</span>
+      <span>SmartStock</span>
+      <span>Inventory Management System</span>
     </footer>
 
   </main>
 
 </div>
+
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
 <script src="/js/dashboard.js"></script>
