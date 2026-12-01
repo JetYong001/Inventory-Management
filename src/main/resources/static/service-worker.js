@@ -1,6 +1,14 @@
 "use strict";
 
-const CACHE_NAME = "smartstock-shell-v3";
+/*
+ * SmartStock shell cache v4.
+ *
+ * Cache-first for same-origin HTML/CSS/JS/components/images.
+ * API calls are never cached by the Service Worker.
+ *
+ * Deploy a new cache version when frontend files change.
+ */
+const CACHE_NAME = "smartstock-shell-v4";
 
 self.addEventListener("install", event => {
     event.waitUntil(self.skipWaiting());
@@ -8,15 +16,15 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
     event.waitUntil((async () => {
-        const cacheNames = await caches.keys();
+        const names = await caches.keys();
 
         await Promise.all(
-            cacheNames.map(cacheName => {
+            names.map(name => {
                 if (
-                    cacheName.startsWith("smartstock-shell-") &&
-                    cacheName !== CACHE_NAME
+                    name.startsWith("smartstock-shell-") &&
+                    name !== CACHE_NAME
                 ) {
-                    return caches.delete(cacheName);
+                    return caches.delete(name);
                 }
 
                 return Promise.resolve(false);
@@ -27,15 +35,10 @@ self.addEventListener("activate", event => {
     })());
 });
 
-function isCacheableRequest(request, url) {
-    if (
-        request.method !== "GET" ||
-        url.origin !== self.location.origin
-    ) {
-        return false;
-    }
+function shouldCache(request, url) {
+    if (request.method !== "GET") return false;
+    if (url.origin !== self.location.origin) return false;
 
-    // Never cache APIs, authentication endpoints, or server-side endpoints.
     if (
         url.pathname.startsWith("/api/") ||
         url.pathname.startsWith("/actuator/") ||
@@ -46,39 +49,46 @@ function isCacheableRequest(request, url) {
 
     return (
         request.mode === "navigate" ||
+        request.destination === "document" ||
         url.pathname.endsWith(".html") ||
         url.pathname.startsWith("/css/") ||
         url.pathname.startsWith("/js/") ||
         url.pathname.startsWith("/components/") ||
-        /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?)$/i.test(url.pathname)
+        url.pathname.startsWith("/images/") ||
+        url.pathname.startsWith("/assets/") ||
+        /\.(?:css|js|mjs|svg|png|jpg|jpeg|webp|ico|woff2?|ttf)$/i.test(
+            url.pathname
+        )
     );
 }
 
-function isHtmlRequest(request, url) {
+function isDocument(request, url) {
     return (
         request.mode === "navigate" ||
+        request.destination === "document" ||
         url.pathname.endsWith(".html") ||
         url.pathname === "/"
     );
 }
 
-function createOfflinePage() {
+function offlineResponse() {
     return new Response(
         `<!doctype html>
         <html lang="en">
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>SmartStock</title>
+            <title>SmartStock Offline</title>
         </head>
         <body>
-            <p>Unable to load this page. Please check your connection and try again.</p>
+            <p>SmartStock cannot reach the server. Check your connection and retry.</p>
         </body>
         </html>`,
         {
             status: 503,
             headers: {
-                "Content-Type": "text/html; charset=utf-8"
+                "Content-Type": "text/html; charset=utf-8",
+                "Cache-Control": "no-store"
             }
         }
     );
@@ -88,7 +98,7 @@ self.addEventListener("fetch", event => {
     const request = event.request;
     const url = new URL(request.url);
 
-    if (!isCacheableRequest(request, url)) {
+    if (!shouldCache(request, url)) {
         return;
     }
 
@@ -97,11 +107,17 @@ self.addEventListener("fetch", event => {
         { method: "GET" }
     );
 
-    const cachePromise = caches.open(CACHE_NAME);
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(cacheKey);
 
-    // Revalidate in the background while an existing cached resource is shown.
-    const networkPromise = cachePromise
-        .then(async cache => {
+        // No network request is started when the resource is already cached.
+        if (cached) {
+            return cached;
+        }
+
+        // First visit only: fetch from Render and store a successful response.
+        try {
             const response = await fetch(request);
 
             if (
@@ -112,46 +128,20 @@ self.addEventListener("fetch", event => {
                 try {
                     await cache.put(cacheKey, response.clone());
                 } catch (error) {
-                    console.warn(
-                        "SmartStock cache update failed:",
-                        error
-                    );
+                    console.warn("SmartStock cache write failed:", error);
                 }
             }
 
             return response;
-        })
-        .catch(error => {
-            console.warn(
-                "SmartStock network request failed:",
-                error
-            );
+        } catch (error) {
+            if (isDocument(request, url)) {
+                return offlineResponse();
+            }
 
-            return null;
-        });
-
-    event.waitUntil(networkPromise.then(() => undefined));
-
-    event.respondWith((async () => {
-        const cache = await cachePromise;
-        const cachedResponse = await cache.match(cacheKey);
-
-        // Existing HTML and assets are returned immediately from cache.
-        if (cachedResponse) {
-            return cachedResponse;
+            return new Response("", {
+                status: 504,
+                headers: { "Cache-Control": "no-store" }
+            });
         }
-
-        // First visit: no cache exists, so wait for the network.
-        const networkResponse = await networkPromise;
-
-        if (networkResponse) {
-            return networkResponse;
-        }
-
-        if (isHtmlRequest(request, url)) {
-            return createOfflinePage();
-        }
-
-        return new Response("", { status: 504 });
     })());
 });
