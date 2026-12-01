@@ -1,14 +1,10 @@
 "use strict";
 
-/*
- * SmartStock shell cache v4.
- *
- * Cache-first for same-origin HTML/CSS/JS/components/images.
- * API calls are never cached by the Service Worker.
- *
- * Deploy a new cache version when frontend files change.
+/* SmartStock static cache v5.
+ * HTML/CSS/JS use network-first so deployments are not hidden behind stale files.
+ * Images and fonts use cache-first. Authenticated /api responses are never cached.
  */
-const CACHE_NAME = "smartstock-shell-v4";
+const CACHE_NAME = "smartstock-static-v5";
 
 self.addEventListener("install", event => {
     event.waitUntil(self.skipWaiting());
@@ -17,131 +13,107 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
     event.waitUntil((async () => {
         const names = await caches.keys();
-
-        await Promise.all(
-            names.map(name => {
-                if (
-                    name.startsWith("smartstock-shell-") &&
-                    name !== CACHE_NAME
-                ) {
-                    return caches.delete(name);
-                }
-
-                return Promise.resolve(false);
-            })
-        );
-
+        await Promise.all(names.map(name => {
+            if (
+                (name.startsWith("smartstock-shell-") || name.startsWith("smartstock-static-")) &&
+                name !== CACHE_NAME
+            ) {
+                return caches.delete(name);
+            }
+            return Promise.resolve(false);
+        }));
         await self.clients.claim();
     })());
 });
 
-function shouldCache(request, url) {
-    if (request.method !== "GET") return false;
-    if (url.origin !== self.location.origin) return false;
+function isSameOriginGet(request, url) {
+    return request.method === "GET" && url.origin === self.location.origin;
+}
 
-    if (
-        url.pathname.startsWith("/api/") ||
+function isExcluded(url) {
+    return url.pathname.startsWith("/api/") ||
         url.pathname.startsWith("/actuator/") ||
-        url.pathname === "/service-worker.js"
-    ) {
-        return false;
-    }
+        url.pathname === "/service-worker.js";
+}
 
-    return (
-        request.mode === "navigate" ||
+function isDocumentOrCode(request, url) {
+    return request.mode === "navigate" ||
         request.destination === "document" ||
-        url.pathname.endsWith(".html") ||
-        url.pathname.startsWith("/css/") ||
-        url.pathname.startsWith("/js/") ||
-        url.pathname.startsWith("/components/") ||
+        /\.(?:html|css|js|mjs)$/i.test(url.pathname) ||
+        url.pathname.startsWith("/components/");
+}
+
+function isStaticAsset(request, url) {
+    return request.destination === "image" ||
+        request.destination === "font" ||
         url.pathname.startsWith("/images/") ||
         url.pathname.startsWith("/assets/") ||
-        /\.(?:css|js|mjs|svg|png|jpg|jpeg|webp|ico|woff2?|ttf)$/i.test(
-            url.pathname
-        )
-    );
+        /\.(?:svg|png|jpg|jpeg|webp|gif|ico|woff2?|ttf)$/i.test(url.pathname);
 }
 
-function isDocument(request, url) {
-    return (
-        request.mode === "navigate" ||
-        request.destination === "document" ||
-        url.pathname.endsWith(".html") ||
-        url.pathname === "/"
-    );
+function cacheKeyFor(request, url) {
+    return new Request(url.origin + url.pathname + url.search, { method: "GET" });
 }
 
-function offlineResponse() {
-    return new Response(
-        `<!doctype html>
-        <html lang="en">
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>SmartStock Offline</title>
-        </head>
-        <body>
-            <p>SmartStock cannot reach the server. Check your connection and retry.</p>
-        </body>
-        </html>`,
-        {
-            status: 503,
-            headers: {
-                "Content-Type": "text/html; charset=utf-8",
-                "Cache-Control": "no-store"
+async function networkFirst(request, cache, cacheKey) {
+    try {
+        const response = await fetch(request);
+        if (response && response.ok && response.type === "basic") {
+            const cacheControl = response.headers.get("Cache-Control") || "";
+            if (!/no-store/i.test(cacheControl)) {
+                try { await cache.put(cacheKey, response.clone()); }
+                catch (error) { console.warn("SmartStock cache write failed:", error); }
             }
+            return response;
         }
-    );
+
+        // Prefer the last known good static file during a temporary server error.
+        const cached = await cache.match(cacheKey);
+        return cached || response;
+    } catch (error) {
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+        throw error;
+    }
+}
+
+async function cacheFirst(request, cache, cacheKey) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+
+    const response = await fetch(request);
+    if (response && response.ok && response.type === "basic") {
+        try { await cache.put(cacheKey, response.clone()); }
+        catch (error) { console.warn("SmartStock asset cache write failed:", error); }
+    }
+    return response;
 }
 
 self.addEventListener("fetch", event => {
     const request = event.request;
     const url = new URL(request.url);
 
-    if (!shouldCache(request, url)) {
-        return;
-    }
-
-    const cacheKey = new Request(
-        url.origin + url.pathname + url.search,
-        { method: "GET" }
-    );
+    if (!isSameOriginGet(request, url) || isExcluded(url)) return;
+    if (!isDocumentOrCode(request, url) && !isStaticAsset(request, url)) return;
 
     event.respondWith((async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match(cacheKey);
+        const cacheKey = cacheKeyFor(request, url);
 
-        // No network request is started when the resource is already cached.
-        if (cached) {
-            return cached;
-        }
-
-        // First visit only: fetch from Render and store a successful response.
         try {
-            const response = await fetch(request);
-
-            if (
-                response &&
-                response.ok &&
-                response.type === "basic"
-            ) {
-                try {
-                    await cache.put(cacheKey, response.clone());
-                } catch (error) {
-                    console.warn("SmartStock cache write failed:", error);
-                }
+            if (isDocumentOrCode(request, url)) {
+                return await networkFirst(request, cache, cacheKey);
             }
-
-            return response;
+            return await cacheFirst(request, cache, cacheKey);
         } catch (error) {
-            if (isDocument(request, url)) {
-                return offlineResponse();
+            console.warn("SmartStock resource request failed:", error);
+            if (request.mode === "navigate" || request.destination === "document") {
+                return new Response(
+                    "<!doctype html><html><head><meta charset=\"utf-8\"><title>SmartStock Offline</title></head><body><p>SmartStock cannot reach the server. Check your connection and retry.</p></body></html>",
+                    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }
+                );
             }
-
-            return new Response("", {
-                status: 504,
-                headers: { "Cache-Control": "no-store" }
-            });
+            return new Response("", { status: 504, headers: { "Cache-Control": "no-store" } });
         }
     })());
 });

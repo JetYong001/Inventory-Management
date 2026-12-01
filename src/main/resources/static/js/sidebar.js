@@ -1,19 +1,9 @@
+
 "use strict";
 
-/*
- * SmartStock persistent-shell navigation.
- *
- * The parent document owns the sidebar and keeps it mounted.
- * The selected page is rendered in a same-origin iframe using srcdoc.
- * Each page therefore gets a clean JavaScript context while the sidebar
- * remains untouched. This avoids global const/function collisions and
- * avoids rebuilding the sidebar on every navigation.
- */
 (() => {
-    if (window.top !== window) {
-        // Embedded page: the parent owns navigation and the sidebar.
-        return;
-    }
+    // Only the outer document controls the persistent sidebar.
+    if (window.top !== window) return;
 
     const COLLAPSE_KEY = "smartstock-sidebar-collapsed";
     const SCROLL_KEY = "smartstock-sidebar-scroll";
@@ -33,13 +23,21 @@
     };
 
     const PAGE_PERMISSIONS = {
-        "dashboard.html": ["ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"],
+        "dashboard.html": [
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
+        ],
         "users.html": ["ADMIN"],
         "reports.html": ["ADMIN"],
 
-        "products.html": ["ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"],
-        "categories.html": ["ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"],
-        "business-partners.html": ["ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"],
+        "products.html": [
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
+        ],
+        "categories.html": [
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
+        ],
+        "business-partners.html": [
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
+        ],
 
         "sales-orders.html": ["ADMIN", "SALES_STAFF"],
         "sales-returns.html": ["ADMIN", "SALES_STAFF"],
@@ -56,7 +54,9 @@
         "credit-notes.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
         "refunds.html": ["ADMIN", "SALES_STAFF", "PURCHASE_STAFF"],
 
-        "change-password.html": ["ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"]
+        "change-password.html": [
+            "ADMIN", "WAREHOUSE_STAFF", "SALES_STAFF", "PURCHASE_STAFF"
+        ]
     };
 
     const NAV_ITEMS = [
@@ -119,33 +119,47 @@
         body.smartstock-embedded #menu-button {
             display: none !important;
         }
-
-        body.smartstock-embedded .sidebar {
-            display: none !important;
-        }
     `;
 
     const state = {
         role: null,
-        currentPath: window.location.pathname,
+
         initialPath: window.location.pathname,
+        initialRouteKey: "",
         initialTitle: document.title,
+        initialMainDisplay: "",
+
+        currentPath: window.location.pathname,
+        activeViewKey: null,
+
         main: null,
-        initialNodes: [],
-        iframe: null,
-        nav: null,
         sidebar: null,
+        nav: null,
+
+        frameContainer: null,
+
+        // Each page gets its own iframe.
+        // A visited page is never recreated during this tab session.
+        views: new Map(),
+
+        // Cache HTML fetches and prefetch requests.
         prefetches: new Map(),
-        isNavigating: false,
+
         mobileMenuButton: null
     };
 
+    /* =========================================================
+       BASIC HELPERS
+    ========================================================= */
+
     function getStoredValue(key) {
-        return localStorage.getItem(key) || sessionStorage.getItem(key);
+        return localStorage.getItem(key)
+            || sessionStorage.getItem(key);
     }
 
     function getLoggedInUser() {
         const raw = getStoredValue("user");
+
         if (!raw) return null;
 
         try {
@@ -157,7 +171,10 @@
 
     function normalizeRole(value) {
         if (value && typeof value === "object") {
-            value = value.name || value.authority || value.role || "";
+            value = value.name
+                || value.authority
+                || value.role
+                || "";
         }
 
         return String(value || "")
@@ -173,12 +190,17 @@
         });
     }
 
-    function isAllowed(page) {
-        return PAGE_PERMISSIONS[page]?.includes(state.role) === true;
+    function getPageName(pathname) {
+        return pathname.split("/").filter(Boolean).pop()
+            || "dashboard.html";
     }
 
-    function getPageName(pathname) {
-        return pathname.split("/").filter(Boolean).pop() || "dashboard.html";
+    function routeKey(url) {
+        return url.pathname + url.search;
+    }
+
+    function isAllowed(page) {
+        return PAGE_PERMISSIONS[page]?.includes(state.role) === true;
     }
 
     function isAppPage(url) {
@@ -200,30 +222,277 @@
     }
 
     function normalizeDestination(rawUrl) {
-        const url = new URL(rawUrl, window.location.href);
+        try {
+            const url = new URL(rawUrl, window.location.href);
 
-        if (url.origin !== window.location.origin) return null;
-        if (!/\.html$/i.test(url.pathname)) return null;
+            if (url.origin !== window.location.origin) return null;
+            if (!/\.html$/i.test(url.pathname)) return null;
 
-        return url;
+            return url;
+        } catch {
+            return null;
+        }
     }
 
+    function escapeHTML(value) {
+        return String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        })[character]);
+    }
+
+    /* =========================================================
+       SIDEBAR
+    ========================================================= */
+
     async function fetchSidebarMarkup() {
-        const response = await fetch("/components/sidebar/sidebar.html", {
-            method: "GET",
-            credentials: "same-origin",
-            headers: { Accept: "text/html" }
-        });
+        const response = await fetch(
+            "/components/sidebar/sidebar.html",
+            {
+                method: "GET",
+                credentials: "same-origin",
+                headers: {
+                    Accept: "text/html"
+                }
+            }
+        );
 
         if (!response.ok) {
-            throw new Error(`Unable to load sidebar (${response.status}).`);
+            throw new Error(
+                `Unable to load sidebar (${response.status}).`
+            );
         }
 
         return response.text();
     }
 
+    function updateActiveNavigation(pathname) {
+        const page = getPageName(pathname);
+
+        state.nav?.querySelectorAll(".side-nav__item")
+            .forEach(link => {
+                const linkPage = link.getAttribute("href")
+                    ?.split("/")
+                    .pop();
+
+                const active = linkPage === page;
+
+                link.classList.toggle("is-active", active);
+
+                if (active) {
+                    link.setAttribute("aria-current", "page");
+                } else {
+                    link.removeAttribute("aria-current");
+                }
+            });
+    }
+
+    function closeMobileSidebar() {
+        state.sidebar?.classList.remove("is-open");
+
+        state.mobileMenuButton?.setAttribute(
+            "aria-expanded",
+            "false"
+        );
+
+        state.mobileMenuButton?.setAttribute(
+            "aria-label",
+            "Open navigation"
+        );
+    }
+
+    function ensureMobileMenuButton() {
+        if (state.mobileMenuButton) return;
+
+        const button = document.createElement("button");
+
+        button.type = "button";
+        button.className = "smartstock-mobile-menu";
+        button.setAttribute("aria-label", "Open navigation");
+        button.setAttribute("aria-controls", "sidebar");
+        button.setAttribute("aria-expanded", "false");
+        button.textContent = "☰";
+
+        button.addEventListener("click", () => {
+            if (!state.sidebar) return;
+
+            const opened = state.sidebar.classList.toggle("is-open");
+
+            button.setAttribute(
+                "aria-expanded",
+                String(opened)
+            );
+
+            button.setAttribute(
+                "aria-label",
+                opened ? "Close navigation" : "Open navigation"
+            );
+        });
+
+        document.body.appendChild(button);
+
+        state.mobileMenuButton = button;
+    }
+
+    /* =========================================================
+       PARENT APP SHELL
+    ========================================================= */
+
+    function ensureParentStyles() {
+        if (document.getElementById("smartstock-spa-styles")) {
+            return;
+        }
+
+        const style = document.createElement("style");
+
+        style.id = "smartstock-spa-styles";
+
+        style.textContent = `
+            .smartstock-frame-container {
+                position: relative;
+                grid-column: 2;
+                grid-row: 1;
+                width: 100%;
+                height: 100vh;
+                min-width: 0;
+                min-height: 100vh;
+                overflow: hidden;
+                background: #f5f6f8;
+            }
+
+            .smartstock-page-view {
+                position: absolute;
+                inset: 0;
+                display: none;
+                width: 100%;
+                height: 100%;
+                overflow: hidden;
+                background: #f5f6f8;
+            }
+
+            .smartstock-page-frame {
+                display: block;
+                width: 100%;
+                height: 100%;
+                min-height: 100vh;
+                border: 0;
+                background: #f5f6f8;
+            }
+
+            .smartstock-page-status {
+                position: absolute;
+                inset: 0;
+                z-index: 5;
+                display: grid;
+                place-items: center;
+                padding: 24px;
+                color: #24364b;
+                background: #f5f6f8;
+                font: 500 14px/1.6 "DM Sans", Inter, "Segoe UI", sans-serif;
+                text-align: center;
+            }
+
+            .smartstock-page-status[hidden] {
+                display: none !important;
+            }
+
+            .smartstock-page-spinner {
+                width: 30px;
+                height: 30px;
+                margin: 0 auto 14px;
+                border: 3px solid #dce5ef;
+                border-top-color: #2864dc;
+                border-radius: 50%;
+                animation: smartstock-page-spin .8s linear infinite;
+            }
+
+            .smartstock-page-error button {
+                margin-top: 12px;
+                padding: 9px 16px;
+                border: 0;
+                border-radius: 7px;
+                color: #fff;
+                background: #2864dc;
+                cursor: pointer;
+            }
+
+            @keyframes smartstock-page-spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+
+            .smartstock-mobile-menu {
+                display: none;
+            }
+
+            @media (max-width: 760px) {
+                .smartstock-frame-container {
+                    grid-column: auto;
+                    grid-row: auto;
+                    width: 100%;
+                    height: 100vh;
+                    min-height: 100vh;
+                }
+
+                .smartstock-page-view,
+                .smartstock-page-frame {
+                    width: 100%;
+                    height: 100vh;
+                    min-height: 100vh;
+                }
+
+                .smartstock-mobile-menu {
+                    position: fixed;
+                    display: grid;
+                    place-items: center;
+                    top: 12px;
+                    left: 12px;
+                    z-index: 1101;
+                    width: 40px;
+                    height: 40px;
+                    border: 1px solid rgba(18, 45, 75, .14);
+                    border-radius: 9px;
+                    color: #173b61;
+                    background: rgba(255,255,255,.96);
+                    box-shadow: 0 3px 12px rgba(10,35,60,.12);
+                    font-size: 19px;
+                    cursor: pointer;
+                }
+            }
+        `;
+
+        document.head.appendChild(style);
+    }
+
+    function ensureFrameContainer() {
+        if (state.frameContainer) {
+            return state.frameContainer;
+        }
+
+        ensureParentStyles();
+
+        const container = document.createElement("div");
+
+        container.className = "smartstock-frame-container";
+        container.style.display = "none";
+
+        state.main.insertAdjacentElement("afterend", container);
+
+        state.frameContainer = container;
+
+        return container;
+    }
+
+    /* =========================================================
+       PAGE HTML FETCHING
+    ========================================================= */
+
     async function fetchPageHtml(url) {
-        const key = url.pathname + url.search;
+        const key = routeKey(url);
 
         if (state.prefetches.has(key)) {
             return state.prefetches.get(key);
@@ -233,15 +502,21 @@
             const response = await fetch(key, {
                 method: "GET",
                 credentials: "same-origin",
-                headers: { Accept: "text/html" }
+                headers: {
+                    Accept: "text/html"
+                }
             });
 
             if (!response.ok) {
-                throw new Error(`Page request failed (${response.status}): ${key}`);
+                throw new Error(
+                    `Page request failed (${response.status}): ${key}`
+                );
             }
 
             const html = await response.text();
+
             warmPageAssets(html, url.href);
+
             return html;
         })();
 
@@ -257,73 +532,116 @@
 
     function warmPageAssets(html, pageUrl) {
         try {
-            const parsed = new DOMParser().parseFromString(html, "text/html");
+            const parsed = new DOMParser()
+                .parseFromString(html, "text/html");
+
             const resources = new Set();
 
-            parsed
-                .querySelectorAll('link[rel="stylesheet"][href], script[src]')
-                .forEach(element => {
-                    const source = element.getAttribute("href")
-                        || element.getAttribute("src");
+            parsed.querySelectorAll(
+                'link[rel="stylesheet"][href], script[src]'
+            ).forEach(element => {
+                const source = element.getAttribute("href")
+                    || element.getAttribute("src");
 
-                    if (!source) return;
+                if (!source) return;
 
-                    const resourceUrl = new URL(source, pageUrl);
+                const resourceUrl = new URL(source, pageUrl);
 
-                    if (
-                        resourceUrl.origin === window.location.origin &&
-                        /\.(?:css|js)$/i.test(resourceUrl.pathname)
-                    ) {
-                        resources.add(resourceUrl.href);
-                    }
-                });
+                if (
+                    resourceUrl.origin === window.location.origin &&
+                    /\.(?:css|js)$/i.test(resourceUrl.pathname)
+                ) {
+                    resources.add(resourceUrl.href);
+                }
+            });
 
-            // Asset warming is intentionally non-blocking.
+            // Warm CSS and JS without blocking the current page.
             resources.forEach(resourceUrl => {
                 fetch(resourceUrl, {
                     method: "GET",
                     credentials: "same-origin"
                 }).catch(() => {});
             });
+
         } catch (error) {
-            console.debug("SmartStock page prefetch skipped:", error);
+            console.debug(
+                "SmartStock asset prefetch skipped:",
+                error
+            );
         }
     }
 
+    /* =========================================================
+       EMBEDDED PAGE PREPARATION
+    ========================================================= */
+
     function prepareEmbeddedHtml(html) {
-        const parsed = new DOMParser().parseFromString(html, "text/html");
+        const parsed = new DOMParser()
+            .parseFromString(html, "text/html");
 
         if (!parsed.head || !parsed.body) {
             throw new Error("The requested page has invalid HTML.");
         }
 
+        const oldBase = parsed.head.querySelector("base");
+        oldBase?.remove();
+
         const base = parsed.createElement("base");
+
         base.href = window.location.origin + "/";
+
         parsed.head.prepend(base);
 
         const embedStyle = parsed.createElement("style");
-        embedStyle.setAttribute("data-smartstock-embedded", "true");
+
+        embedStyle.setAttribute(
+            "data-smartstock-embedded",
+            "true"
+        );
+
         embedStyle.textContent = EMBED_STYLE;
+
         parsed.head.appendChild(embedStyle);
 
         parsed.body.classList.add("smartstock-embedded");
 
-        // The parent shell handles links that navigate to another SmartStock page.
+        /*
+         * Links inside a page are handled by the outer shell.
+         * This prevents an internal link from replacing the iframe.
+         */
         const routeBridge = parsed.createElement("script");
+
         routeBridge.textContent = `
             (() => {
                 document.addEventListener("click", event => {
-                    const anchor = event.target.closest("a[href]");
-                    if (!anchor || anchor.target === "_blank" || event.defaultPrevented) {
+                    if (event.defaultPrevented || event.button !== 0) {
                         return;
                     }
 
-                    const url = new URL(anchor.href, document.baseURI);
-                    if (url.origin !== location.origin || !/\\.html$/i.test(url.pathname)) {
+                    const target = event.target instanceof Element
+                        ? event.target
+                        : event.target?.parentElement;
+
+                    const anchor = target?.closest("a[href]");
+
+                    if (!anchor || anchor.target === "_blank") {
+                        return;
+                    }
+
+                    const url = new URL(
+                        anchor.href,
+                        document.baseURI
+                    );
+
+                    if (
+                        url.origin !== location.origin ||
+                        !/\\\\.html$/i.test(url.pathname)
+                    ) {
                         return;
                     }
 
                     event.preventDefault();
+
                     parent.postMessage({
                         type: "smartstock:navigate",
                         href: url.pathname + url.search + url.hash
@@ -331,219 +649,211 @@
                 });
             })();
         `;
+
         parsed.body.appendChild(routeBridge);
 
-        return "<!DOCTYPE html>\n" + parsed.documentElement.outerHTML;
+        return "<!DOCTYPE html>\\n"
+            + parsed.documentElement.outerHTML;
     }
 
-    function updateActiveNavigation(pathname) {
-        const page = getPageName(pathname);
+    /* =========================================================
+       PAGE VIEW CACHE
+    ========================================================= */
 
-        state.nav?.querySelectorAll(".side-nav__item").forEach(link => {
-            const linkPage = link.getAttribute("href")?.split("/").pop();
-            const active = linkPage === page;
+    function createPageView(url) {
+        const key = routeKey(url);
 
-            link.classList.toggle("is-active", active);
+        let view = state.views.get(key);
 
-            if (active) {
-                link.setAttribute("aria-current", "page");
-            } else {
-                link.removeAttribute("aria-current");
-            }
-        });
-    }
-
-    function updateAddressBar(url, addHistory) {
-        const target = url.pathname + url.search + url.hash;
-
-        if (addHistory) {
-            history.pushState({ smartstock: true }, "", target);
-        } else if (
-            window.location.pathname + window.location.search + window.location.hash
-            !== target
-        ) {
-            history.replaceState({ smartstock: true }, "", target);
+        if (view) {
+            return view;
         }
 
-        state.currentPath = url.pathname;
-        updateActiveNavigation(url.pathname);
-    }
+        ensureFrameContainer();
 
-    function showNavigationError(error) {
-        console.error("SmartStock navigation failed:", error);
+        const wrapper = document.createElement("div");
 
-        if (!state.main) return;
-
-        const panel = document.createElement("div");
-        panel.className = "smartstock-navigation-error";
-        panel.innerHTML = `
-            <div>
-                <strong>Unable to open this page.</strong>
-                <p>${escapeHtml(error.message || "Please try again.")}</p>
-                <button type="button">Retry</button>
-            </div>
-        `;
-
-        panel.querySelector("button").addEventListener("click", () => {
-            navigate(window.location.href, false);
-        });
-
-        state.main.replaceChildren(panel);
-    }
-
-    function escapeHtml(value) {
-        return String(value).replace(/[&<>"']/g, character => ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;"
-        })[character]);
-    }
-
-    function ensureFrame() {
-        if (state.iframe) return state.iframe;
+        wrapper.className = "smartstock-page-view";
+        wrapper.dataset.pageKey = key;
 
         const frame = document.createElement("iframe");
+
         frame.className = "smartstock-page-frame";
-        frame.title = "SmartStock page";
+        frame.title = `SmartStock ${getPageName(url.pathname)}`;
         frame.setAttribute("loading", "eager");
         frame.setAttribute("referrerpolicy", "same-origin");
-        frame.style.cssText = [
-            "display:block",
-            "width:100%",
-            "height:100%",
-            "min-height:100vh",
-            "border:0",
-            "background:#f5f6f8"
-        ].join(";");
 
-        state.iframe = frame;
-        return frame;
+        const status = document.createElement("div");
+
+        status.className = "smartstock-page-status";
+        status.hidden = true;
+
+        wrapper.appendChild(frame);
+        wrapper.appendChild(status);
+
+        state.frameContainer.appendChild(wrapper);
+
+        view = {
+            key,
+            url: new URL(url.href),
+            wrapper,
+            frame,
+            status,
+            title: "",
+            loaded: false,
+            loadingPromise: null
+        };
+
+        state.views.set(key, view);
+
+        return view;
     }
 
-    function enablePersistentShellLayout() {
-        state.main.classList.add("smartstock-spa-main");
+    function showPageLoading(view) {
+        view.status.hidden = false;
 
-        if (!document.getElementById("smartstock-shell-style")) {
-            const style = document.createElement("style");
-            style.id = "smartstock-shell-style";
-            style.textContent = `
-                body .app-shell > main.smartstock-spa-main {
-                    padding: 0 !important;
-                    margin: 0 !important;
-                    height: 100vh !important;
-                    min-height: 100vh !important;
-                    overflow: hidden !important;
-                }
-
-                .smartstock-page-frame {
-                    display: block;
-                    width: 100%;
-                    height: 100vh;
-                    border: 0;
-                    background: #f5f6f8;
-                }
-
-                .smartstock-navigation-loading,
-                .smartstock-navigation-error {
-                    display: grid;
-                    place-items: center;
-                    width: 100%;
-                    min-height: 100vh;
-                    padding: 24px;
-                    color: #24364b;
-                    background: #f5f6f8;
-                    font: 500 14px/1.6 "DM Sans", Inter, "Segoe UI", sans-serif;
-                    text-align: center;
-                }
-
-                .smartstock-navigation-loading .spinner {
-                    width: 30px;
-                    height: 30px;
-                    margin: 0 auto 14px;
-                    border: 3px solid #dce5ef;
-                    border-top-color: #2864dc;
-                    border-radius: 50%;
-                    animation: smartstock-spin .8s linear infinite;
-                }
-
-                .smartstock-navigation-error button {
-                    margin-top: 10px;
-                    padding: 9px 16px;
-                    border: 0;
-                    border-radius: 7px;
-                    color: #fff;
-                    background: #2864dc;
-                    cursor: pointer;
-                }
-
-                @keyframes smartstock-spin {
-                    to { transform: rotate(360deg); }
-                }
-
-                .smartstock-mobile-menu {
-                    display: none;
-                }
-
-                @media (max-width: 760px) {
-                    .smartstock-mobile-menu {
-                        position: fixed;
-                        display: grid;
-                        place-items: center;
-                        top: 12px;
-                        left: 12px;
-                        z-index: 1101;
-                        width: 40px;
-                        height: 40px;
-                        border: 1px solid rgba(18, 45, 75, .14);
-                        border-radius: 9px;
-                        color: #173b61;
-                        background: rgba(255,255,255,.96);
-                        box-shadow: 0 3px 12px rgba(10,35,60,.12);
-                        font-size: 19px;
-                        cursor: pointer;
-                    }
-                }
-            `;
-            document.head.appendChild(style);
-        }
+        view.status.innerHTML = `
+            <div>
+                <div class="smartstock-page-spinner"></div>
+                <strong>Opening SmartStock...</strong>
+            </div>
+        `;
     }
 
-    function ensureMobileMenuButton() {
-        if (state.mobileMenuButton) return;
+    function showPageError(view, error) {
+        view.status.hidden = false;
+        view.status.replaceChildren();
 
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "smartstock-mobile-menu";
-        button.setAttribute("aria-label", "Open navigation");
-        button.setAttribute("aria-controls", "sidebar");
-        button.setAttribute("aria-expanded", "false");
-        button.textContent = "☰";
+        const panel = document.createElement("div");
 
-        button.addEventListener("click", () => {
-            if (!state.sidebar) return;
+        panel.className = "smartstock-page-error";
 
-            const opened = state.sidebar.classList.toggle("is-open");
-            button.setAttribute("aria-expanded", String(opened));
-            button.setAttribute(
-                "aria-label",
-                opened ? "Close navigation" : "Open navigation"
-            );
+        const heading = document.createElement("strong");
+
+        heading.textContent = "Unable to open this page.";
+
+        const message = document.createElement("p");
+
+        message.textContent = error?.message
+            || "Please check your connection and try again.";
+
+        const retry = document.createElement("button");
+
+        retry.type = "button";
+        retry.textContent = "Retry";
+
+        retry.addEventListener("click", () => {
+            loadPageView(view.url, view);
         });
 
-        document.body.appendChild(button);
-        state.mobileMenuButton = button;
+        panel.append(heading, message, retry);
+
+        view.status.appendChild(panel);
     }
 
-    function showInitialPage() {
-        if (state.iframe) {
-            state.iframe.remove();
-            state.iframe = null;
+    async function loadPageView(url, view) {
+        // A loaded page must NEVER receive srcdoc again.
+        if (view.loaded) {
+            return;
         }
 
-        state.main.classList.remove("smartstock-spa-main");
-        state.main.replaceChildren(...state.initialNodes);
+        // Prevent duplicate requests when the user clicks quickly.
+        if (view.loadingPromise) {
+            return view.loadingPromise;
+        }
+
+        showPageLoading(view);
+
+        const task = (async () => {
+            try {
+                const html = await fetchPageHtml(url);
+
+                const parsed = new DOMParser()
+                    .parseFromString(html, "text/html");
+
+                view.title = parsed.title || "SmartStock";
+
+                // Listen before assigning srcdoc.
+                view.frame.addEventListener("load", () => {
+                    view.status.hidden = true;
+
+                    if (state.activeViewKey === view.key) {
+                        document.title = view.title;
+                    }
+                }, { once: true });
+
+                /*
+                 * IMPORTANT:
+                 * This assignment happens only when a page is first opened.
+                 * We never clear or reassign srcdoc on subsequent visits.
+                 */
+                view.frame.srcdoc = prepareEmbeddedHtml(html);
+
+                view.loaded = true;
+
+                if (state.activeViewKey === view.key) {
+                    document.title = view.title;
+                }
+
+            } catch (error) {
+                view.loaded = false;
+                showPageError(view, error);
+                console.error("SmartStock page loading failed:", error);
+            }
+        })();
+
+        view.loadingPromise = task;
+
+        try {
+            await task;
+        } finally {
+            if (view.loadingPromise === task) {
+                view.loadingPromise = null;
+            }
+        }
+    }
+
+    function activatePageView(view) {
+        ensureMobileMenuButton();
+
+        // Preserve the original HTML page and its JavaScript context.
+        state.main.style.display = "none";
+
+        state.frameContainer.style.display = "block";
+
+        // Hide other cached views without destroying them.
+        state.views.forEach(cachedView => {
+            cachedView.wrapper.style.display =
+                cachedView === view ? "block" : "none";
+        });
+
+        state.activeViewKey = view.key;
+
+        state.sidebar?.classList.remove("is-open");
+
+        closeMobileSidebar();
+
+        if (view.title) {
+            document.title = view.title;
+        }
+
+        updateActiveNavigation(view.url.pathname);
+    }
+
+    function activateInitialPage() {
+        // Hide cached frames but DO NOT remove them.
+        if (state.frameContainer) {
+            state.frameContainer.style.display = "none";
+        }
+
+        state.views.forEach(view => {
+            view.wrapper.style.display = "none";
+        });
+
+        state.main.style.display = state.initialMainDisplay;
+
+        state.activeViewKey = null;
+        state.currentPath = state.initialPath;
 
         if (state.mobileMenuButton) {
             state.mobileMenuButton.remove();
@@ -551,9 +861,89 @@
         }
 
         document.title = state.initialTitle;
-        state.currentPath = state.initialPath;
+
         updateActiveNavigation(state.initialPath);
     }
+
+    /* =========================================================
+       URL AND HISTORY
+    ========================================================= */
+
+    function updateAddressBar(url, addHistory) {
+        const target = url.pathname + url.search + url.hash;
+
+        const current =
+            window.location.pathname
+            + window.location.search
+            + window.location.hash;
+
+        if (target !== current) {
+            if (addHistory) {
+                history.pushState(
+                    { smartstock: true },
+                    "",
+                    target
+                );
+            } else {
+                history.replaceState(
+                    { smartstock: true },
+                    "",
+                    target
+                );
+            }
+        }
+
+        state.currentPath = url.pathname;
+
+        updateActiveNavigation(url.pathname);
+    }
+
+    function scrollInitialPageToHash(hash) {
+        if (!hash) return;
+
+        requestAnimationFrame(() => {
+            try {
+                const id = decodeURIComponent(hash.slice(1));
+                const target = document.getElementById(id);
+
+                target?.scrollIntoView({
+                    behavior: "auto",
+                    block: "start"
+                });
+            } catch {
+                // Ignore invalid fragment identifiers.
+            }
+        });
+    }
+
+    function scrollPageViewToHash(view, hash) {
+        if (!hash) return;
+
+        requestAnimationFrame(() => {
+            try {
+                const id = decodeURIComponent(hash.slice(1));
+
+                const target = view.frame.contentDocument
+                    ?.getElementById(id);
+
+                if (target) {
+                    target.scrollIntoView({
+                        behavior: "auto",
+                        block: "start"
+                    });
+                } else {
+                    view.frame.contentWindow.location.hash = hash;
+                }
+
+            } catch {
+                // The page may still be loading.
+            }
+        });
+    }
+
+    /* =========================================================
+       NAVIGATION
+    ========================================================= */
 
     async function navigate(rawUrl, addHistory = true) {
         const url = normalizeDestination(rawUrl);
@@ -570,211 +960,253 @@
             return;
         }
 
+        if (!PAGE_PERMISSIONS[page]) {
+            window.location.assign(url.href);
+            return;
+        }
+
         if (!isAllowed(page)) {
             const fallback = DEFAULT_PAGE[state.role] || "/login.html";
-            window.location.assign(fallback);
+
+            window.location.replace(fallback);
             return;
         }
 
-        if (
-            url.pathname === state.initialPath &&
-            !url.search &&
-            !url.hash
-        ) {
-            if (addHistory) {
-                history.pushState({ smartstock: true }, "", url.pathname);
-            }
-            showInitialPage();
+        updateAddressBar(url, addHistory);
+
+        // Restore the original page instead of creating another iframe.
+        if (routeKey(url) === state.initialRouteKey) {
+            activateInitialPage();
+            scrollInitialPageToHash(url.hash);
             return;
         }
 
-        if (addHistory) {
-            updateAddressBar(url, true);
-        } else {
-            updateActiveNavigation(url.pathname);
-            state.currentPath = url.pathname;
-        }
+        // Retrieve an existing page or create it once.
+        const view = createPageView(url);
 
-        enablePersistentShellLayout();
-        ensureMobileMenuButton();
+        activatePageView(view);
 
-        state.sidebar?.classList.remove("is-open");
-        state.mobileMenuButton?.setAttribute("aria-expanded", "false");
+        // This does nothing when the view has already loaded.
+        await loadPageView(url, view);
 
-        const frame = ensureFrame();
-
-        if (!frame.isConnected) {
-            const loading = document.createElement("div");
-            loading.className = "smartstock-navigation-loading";
-            loading.innerHTML = `
-                <div>
-                    <div class="spinner"></div>
-                    <strong>Opening SmartStock...</strong>
-                </div>
-            `;
-            state.main.replaceChildren(loading);
-            state.main.appendChild(frame);
-        }
-
-        frame.removeAttribute("srcdoc");
-        frame.srcdoc = "";
-
-        try {
-            const html = await fetchPageHtml(url);
-            const embeddedHtml = prepareEmbeddedHtml(html);
-
-            frame.srcdoc = embeddedHtml;
-
-            // Set the title from the fetched page without replacing the outer shell.
-            const parsed = new DOMParser().parseFromString(html, "text/html");
-            if (parsed.title) {
-                document.title = parsed.title;
-            }
-
-            updateActiveNavigation(url.pathname);
-        } catch (error) {
-            showNavigationError(error);
+        if (url.hash && view.loaded) {
+            scrollPageViewToHash(view, url.hash);
         }
     }
 
-    function bindNavigationEvents() {
-        state.nav.addEventListener("click", event => {
-            const anchor = event.target.closest("a[href]");
-            if (!anchor || isModifiedClick(event)) return;
+    /* =========================================================
+       SIDEBAR EVENTS
+    ========================================================= */
 
+    function bindNavigationEvents() {
+        /*
+         * Handle the entire sidebar, including the logo and logout link.
+         */
+        state.sidebar.addEventListener("click", event => {
+            const target = event.target instanceof Element
+                ? event.target
+                : event.target?.parentElement;
+
+            const anchor = target?.closest("a[href]");
+
+            if (!anchor || !state.sidebar.contains(anchor)) {
+                return;
+            }
+
+            if (isModifiedClick(event) || anchor.target === "_blank") {
+                return;
+            }
+
+            // Logout must clear authentication.
             if (anchor.classList.contains("sidebar-logout")) {
                 event.preventDefault();
+
                 clearAuthentication();
+
                 sessionStorage.removeItem(SCROLL_KEY);
                 localStorage.removeItem(COLLAPSE_KEY);
+
                 window.location.replace("/login.html");
                 return;
             }
 
             const url = normalizeDestination(anchor.href);
-            if (!url || !isAppPage(url)) return;
+
+            if (!url || !isAppPage(url)) {
+                return;
+            }
 
             event.preventDefault();
+
             navigate(url.href, true);
         });
 
-        const brand = state.sidebar.querySelector(".sidebar-brand");
-        brand?.addEventListener("click", event => {
-            if (isModifiedClick(event)) return;
+        /*
+         * Prefetch page HTML and its assets when hovering a menu item.
+         */
+        state.nav.querySelectorAll(".side-nav__item")
+            .forEach(link => {
+                let timer;
 
-            const url = normalizeDestination(brand.href);
-            if (!url || !isAppPage(url)) return;
+                const warm = () => {
+                    const url = normalizeDestination(link.href);
 
-            event.preventDefault();
-            navigate(url.href, true);
-        });
+                    if (
+                        !url ||
+                        !isAppPage(url) ||
+                        !isAllowed(getPageName(url.pathname))
+                    ) {
+                        return;
+                    }
 
-        state.nav.querySelectorAll(".side-nav__item").forEach(link => {
-            let timer;
+                    const key = routeKey(url);
 
-            const warm = () => {
-                const url = normalizeDestination(link.href);
-                if (!url || !isAppPage(url) || !isAllowed(getPageName(url.pathname))) {
-                    return;
-                }
+                    if (state.prefetches.has(key)) {
+                        return;
+                    }
 
-                const key = url.pathname + url.search;
-                if (state.prefetches.has(key)) return;
+                    timer = window.setTimeout(() => {
+                        fetchPageHtml(url).catch(() => {});
+                    }, 50);
+                };
 
-                timer = window.setTimeout(() => {
-                    fetchPageHtml(url).catch(() => {});
-                }, 35);
-            };
+                link.addEventListener("pointerenter", warm);
+                link.addEventListener("focus", warm);
 
-            link.addEventListener("pointerenter", warm);
-            link.addEventListener("focus", warm);
-            link.addEventListener("pointerleave", () => clearTimeout(timer));
-        });
+                link.addEventListener("pointerleave", () => {
+                    clearTimeout(timer);
+                });
+            });
 
+        // Sidebar collapse.
         state.sidebar
             .querySelector("#sidebar-collapse-button")
             ?.addEventListener("click", () => {
-                if (window.innerWidth <= MOBILE_BREAKPOINT) return;
+                if (window.innerWidth <= MOBILE_BREAKPOINT) {
+                    return;
+                }
 
                 const collapsed = document.body.classList.toggle(
                     "sidebar-collapsed"
                 );
 
-                localStorage.setItem(COLLAPSE_KEY, String(collapsed));
+                localStorage.setItem(
+                    COLLAPSE_KEY,
+                    String(collapsed)
+                );
             });
 
-        const originalMenuButton = document.querySelector("#menu-button");
+        // Original page mobile menu button.
+        const originalMenuButton =
+            state.main.querySelector("#menu-button");
+
         originalMenuButton?.addEventListener("click", () => {
             const opened = state.sidebar.classList.toggle("is-open");
-            originalMenuButton.setAttribute("aria-expanded", String(opened));
+
+            originalMenuButton.setAttribute(
+                "aria-expanded",
+                String(opened)
+            );
         });
 
+        // Preserve sidebar scroll position.
         state.nav.addEventListener("scroll", () => {
-            sessionStorage.setItem(SCROLL_KEY, String(state.nav.scrollTop));
+            sessionStorage.setItem(
+                SCROLL_KEY,
+                String(state.nav.scrollTop)
+            );
         }, { passive: true });
 
-        const savedScroll = Number(sessionStorage.getItem(SCROLL_KEY));
+        const savedScroll = Number(
+            sessionStorage.getItem(SCROLL_KEY)
+        );
+
         if (Number.isFinite(savedScroll)) {
             requestAnimationFrame(() => {
                 state.nav.scrollTop = savedScroll;
             });
         }
 
-        window.addEventListener("resize", () => {
-            if (window.innerWidth > MOBILE_BREAKPOINT) {
-                state.sidebar.classList.remove("is-open");
-                state.mobileMenuButton?.setAttribute("aria-expanded", "false");
-            }
-        });
-
+        // Close mobile sidebar after clicking outside.
         document.addEventListener("click", event => {
-            if (window.innerWidth > MOBILE_BREAKPOINT) return;
-            if (!state.sidebar.classList.contains("is-open")) return;
-            if (state.sidebar.contains(event.target)) return;
-            if (state.mobileMenuButton?.contains(event.target)) return;
-
-            state.sidebar.classList.remove("is-open");
-            state.mobileMenuButton?.setAttribute("aria-expanded", "false");
-        });
-
-        window.addEventListener("popstate", () => {
-            const url = new URL(window.location.href);
-
-            if (
-                url.pathname === state.initialPath &&
-                !url.search &&
-                !url.hash
-            ) {
-                showInitialPage();
+            if (window.innerWidth > MOBILE_BREAKPOINT) {
                 return;
             }
 
-            navigate(url.href, false);
+            if (!state.sidebar.classList.contains("is-open")) {
+                return;
+            }
+
+            if (state.sidebar.contains(event.target)) {
+                return;
+            }
+
+            if (state.mobileMenuButton?.contains(event.target)) {
+                return;
+            }
+
+            closeMobileSidebar();
         });
 
+        // Close mobile sidebar when resizing to desktop.
+        window.addEventListener("resize", () => {
+            if (window.innerWidth > MOBILE_BREAKPOINT) {
+                closeMobileSidebar();
+            }
+        });
+
+        // Browser Back and Forward.
+        window.addEventListener("popstate", () => {
+            navigate(window.location.href, false);
+        });
+
+        // Navigation requests from embedded pages.
         window.addEventListener("message", event => {
-            if (event.origin !== window.location.origin) return;
-            if (!state.iframe || event.source !== state.iframe.contentWindow) return;
-            if (event.data?.type !== "smartstock:navigate") return;
+            if (event.origin !== window.location.origin) {
+                return;
+            }
+
+            const sourceIsOurs = Array.from(state.views.values())
+                .some(view =>
+                    view.frame.contentWindow === event.source
+                );
+
+            if (!sourceIsOurs) {
+                return;
+            }
+
+            if (event.data?.type !== "smartstock:navigate") {
+                return;
+            }
 
             navigate(event.data.href, true);
         });
     }
 
-    async function initializeSidebar() {
-        const sidebarContainer = document.querySelector("#sidebar-container");
-        if (!sidebarContainer) return;
+    /* =========================================================
+       INITIALIZATION
+    ========================================================= */
 
-        const user = getLoggedInUser();
-        const token = getStoredValue("accessToken");
-        state.role = normalizeRole(user?.role);
+    async function initializeSidebar() {
+        const sidebarContainer =
+            document.querySelector("#sidebar-container");
+
+        if (!sidebarContainer) return;
 
         const currentPage = getPageName(window.location.pathname);
 
-        if (PUBLIC_PAGES.has(currentPage)) return;
+        if (PUBLIC_PAGES.has(currentPage)) {
+            return;
+        }
+
+        const user = getLoggedInUser();
+        const token = getStoredValue("accessToken");
+
+        state.role = normalizeRole(user?.role);
 
         if (!token || !user || !DEFAULT_PAGE[state.role]) {
             clearAuthentication();
+
             window.location.replace("/login.html");
             return;
         }
@@ -783,21 +1215,30 @@
             if (currentPage !== "change-password.html") {
                 window.location.replace("/change-password.html");
             }
+
             return;
         }
 
-        if (currentPage === "change-password.html") return;
+        if (currentPage === "change-password.html") {
+            return;
+        }
 
         if (!isAllowed(currentPage)) {
             window.location.replace(DEFAULT_PAGE[state.role]);
             return;
         }
 
-        const storedCollapsed = localStorage.getItem(COLLAPSE_KEY) === "true";
-        document.body.classList.toggle("sidebar-collapsed", storedCollapsed);
+        const storedCollapsed =
+            localStorage.getItem(COLLAPSE_KEY) === "true";
+
+        document.body.classList.toggle(
+            "sidebar-collapsed",
+            storedCollapsed
+        );
 
         try {
             const markup = await fetchSidebarMarkup();
+
             sidebarContainer.outerHTML = markup.trim();
 
             state.sidebar = document.querySelector("#sidebar");
@@ -805,20 +1246,34 @@
             state.main = document.querySelector(".app-shell > main");
 
             if (!state.sidebar || !state.nav || !state.main) {
-                throw new Error("Required SmartStock shell elements were not found.");
+                throw new Error(
+                    "Required SmartStock shell elements were not found."
+                );
             }
 
+            // Preserve the original first page.
             state.initialPath = window.location.pathname;
+
+            state.initialRouteKey =
+                window.location.pathname + window.location.search;
+
             state.currentPath = state.initialPath;
             state.initialTitle = document.title;
-            state.initialNodes = Array.from(state.main.childNodes);
+            state.initialMainDisplay = state.main.style.display;
 
+            // Keep only the links allowed for the current role.
             const existingLinks = new Map();
 
-            state.nav.querySelectorAll(".side-nav__item").forEach(link => {
-                const page = link.getAttribute("href")?.split("/").pop();
-                if (page) existingLinks.set(page, link);
-            });
+            state.nav.querySelectorAll(".side-nav__item")
+                .forEach(link => {
+                    const page = link.getAttribute("href")
+                        ?.split("/")
+                        .pop();
+
+                    if (page) {
+                        existingLinks.set(page, link);
+                    }
+                });
 
             const fragment = document.createDocumentFragment();
 
@@ -826,29 +1281,43 @@
                 if (!isAllowed(page)) return;
 
                 const link = existingLinks.get(page);
+
                 if (!link) return;
 
                 link.href = `/${page}`;
                 link.title = label;
                 link.hidden = false;
+
                 fragment.appendChild(link);
             });
 
             state.nav.replaceChildren(fragment);
 
-            const brand = state.sidebar.querySelector(".sidebar-brand");
+            // Logo always returns to the current user's default page.
+            const brand = state.sidebar.querySelector(
+                ".sidebar-brand"
+            );
+
             if (brand) {
                 brand.href = DEFAULT_PAGE[state.role];
             }
 
             bindNavigationEvents();
+
             updateActiveNavigation(state.initialPath);
+
         } catch (error) {
-            console.error("SmartStock sidebar initialization failed:", error);
+            console.error(
+                "SmartStock sidebar initialization failed:",
+                error
+            );
         }
     }
 
-    // Register the Service Worker only in the top-level shell.
+    /* =========================================================
+       SERVICE WORKER
+    ========================================================= */
+
     const isLocalDevelopment = [
         "localhost",
         "127.0.0.1"
@@ -863,13 +1332,21 @@
             scope: "/",
             updateViaCache: "none"
         }).catch(error => {
-            console.warn("SmartStock Service Worker registration failed:", error);
+            console.warn(
+                "SmartStock Service Worker registration failed:",
+                error
+            );
         });
     }
 
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializeSidebar,
-        { once: true }
-    );
+    if (document.readyState === "loading") {
+        document.addEventListener(
+            "DOMContentLoaded",
+            initializeSidebar,
+            { once: true }
+        );
+    } else {
+        initializeSidebar();
+    }
+
 })();
