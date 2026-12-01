@@ -1,4 +1,3 @@
-
 package com.inventory.management.config;
 
 import com.inventory.management.entity.User;
@@ -110,7 +109,6 @@ public class SecurityConfig {
     }
 
     private SecretKey createSecretKey(String secretBase64) {
-
         if (secretBase64 == null || secretBase64.isBlank()) {
             throw new IllegalStateException(
                     "JWT_SECRET_BASE64 must be configured"
@@ -168,17 +166,14 @@ public class SecurityConfig {
 
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter() {
-
         JwtAuthenticationConverter converter =
                 new JwtAuthenticationConverter();
 
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-
             Collection<GrantedAuthority> authorities =
                     new ArrayList<>();
 
-            List<String> roles =
-                    jwt.getClaimAsStringList("roles");
+            List<String> roles = jwt.getClaimAsStringList("roles");
 
             if (roles != null) {
                 roles.forEach(role ->
@@ -197,13 +192,10 @@ public class SecurityConfig {
     private AuthorizationManager<RequestAuthorizationContext> roleAccess(
             String... allowedRoles
     ) {
-
         Set<String> requiredRoles = Set.of(allowedRoles);
 
         return (authenticationSupplier, context) -> {
-
-            Authentication authentication =
-                    authenticationSupplier.get();
+            Authentication authentication = authenticationSupplier.get();
 
             if (!(authentication instanceof JwtAuthenticationToken jwtAuth)) {
                 return new AuthorizationDecision(false);
@@ -261,7 +253,6 @@ public class SecurityConfig {
                         ).permitAll()
 
                         // Authentication
-
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/login"
@@ -273,12 +264,10 @@ public class SecurityConfig {
                         ).authenticated()
 
                         // User Management
-
                         .requestMatchers("/api/users/**")
                         .access(roleAccess(ADMIN))
 
                         // Products
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/products",
@@ -289,7 +278,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN))
 
                         // Categories
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/categories",
@@ -300,7 +288,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN))
 
                         // Customers
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/customers",
@@ -311,7 +298,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, SALES))
 
                         // Suppliers
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/suppliers",
@@ -322,7 +308,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, PURCHASE))
 
                         // Inventory
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/inventory",
@@ -333,7 +318,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, WAREHOUSE))
 
                         // Purchases
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/purchases",
@@ -344,7 +328,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, PURCHASE))
 
                         // GRN
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/grn",
@@ -355,7 +338,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, WAREHOUSE))
 
                         // Sales
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/sales",
@@ -378,7 +360,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, SALES))
 
                         // Customer Credits and Refunds
-
                         .requestMatchers("/api/customer-credits/**")
                         .access(roleAccess(ADMIN, SALES))
 
@@ -386,7 +367,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, SALES))
 
                         // Purchase Returns and Invoices
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/purchase-invoices",
@@ -403,12 +383,10 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, PURCHASE))
 
                         // Supplier Credits
-
                         .requestMatchers("/api/supplier-credits/**")
                         .access(roleAccess(ADMIN, PURCHASE))
 
                         // Payments
-
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/payments/sales-invoice/**"
@@ -439,7 +417,6 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN))
 
                         // Outstanding
-
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/outstanding/customers"
@@ -454,19 +431,22 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN))
 
                         // Reports
-
                         .requestMatchers("/api/reports/**")
                         .access(roleAccess(ADMIN))
 
                         .requestMatchers("/api/generated-reports/**")
                         .access(roleAccess(ADMIN))
 
-                        // Deny every unlisted API.
+                        // Dashboard - all four roles may read the summary.
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/dashboard/summary"
+                        ).access(roleAccess(ALL_ROLES))
 
+                        // Deny every unlisted API.
                         .requestMatchers("/api/**").denyAll()
 
                         // Frontend resources
-
                         .requestMatchers(
                                 "/",
                                 "/**/*.html",
@@ -494,23 +474,12 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
-
-        CorsConfiguration configuration =
-                new CorsConfiguration();
+        CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOriginPatterns(List.of("*"));
-
         configuration.setAllowedMethods(
-                List.of(
-                        "GET",
-                        "POST",
-                        "PUT",
-                        "PATCH",
-                        "DELETE",
-                        "OPTIONS"
-                )
+                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
         );
-
         configuration.setAllowedHeaders(List.of("*"));
 
         UrlBasedCorsConfigurationSource source =
