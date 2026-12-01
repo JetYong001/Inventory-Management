@@ -1,84 +1,42 @@
+
 "use strict";
 
-const CACHE_NAME = "smartstock-shell-v1";
-
-const PRECACHE_URLS = [
-    "/index.html",
-    "/login.html",
-    "/forgot_password.html",
-    "/change-password.html",
-    "/dashboard.html",
-    "/products.html",
-    "/categories.html",
-    "/business-partners.html",
-    "/sales-orders.html",
-    "/sales-returns.html",
-    "/purchases.html",
-    "/purchase-returns.html",
-    "/stock.html",
-    "/invoices.html",
-    "/payments.html",
-    "/outstanding.html",
-    "/credits.html",
-    "/credit-notes.html",
-    "/refunds.html",
-    "/reports.html",
-    "/users.html",
-    "/components/sidebar/sidebar.html",
-    "/css/style.css",
-    "/css/sidebar.css",
-    "/js/auth.js",
-    "/js/sidebar.js"
-];
+const CACHE_NAME = "smartstock-shell-v2";
 
 self.addEventListener("install", event => {
-    event.waitUntil((async () => {
-        const cache = await caches.open(CACHE_NAME);
-
-        // Install in small batches so the first visit does not create a burst
-        // of requests against the Render instance.
-        for (let index = 0; index < PRECACHE_URLS.length; index += 4) {
-            const batch = PRECACHE_URLS.slice(index, index + 4);
-
-            await Promise.all(batch.map(async path => {
-                try {
-                    const response = await fetch(path, { cache: "reload" });
-
-                    if (response.ok && response.type === "basic") {
-                        await cache.put(path, response.clone());
-                    }
-                } catch (error) {
-                    // A single unavailable file must not prevent installation.
-                    console.warn("SmartStock precache skipped:", path, error);
-                }
-            }));
-        }
-
-        await self.skipWaiting();
-    })());
+    event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", event => {
     event.waitUntil((async () => {
-        const keys = await caches.keys();
+        const cacheNames = await caches.keys();
 
-        await Promise.all(keys.map(key => {
-            if (key.startsWith("smartstock-shell-") && key !== CACHE_NAME) {
-                return caches.delete(key);
-            }
-            return Promise.resolve(false);
-        }));
+        await Promise.all(
+            cacheNames.map(cacheName => {
+                if (
+                    cacheName.startsWith("smartstock-shell-") &&
+                    cacheName !== CACHE_NAME
+                ) {
+                    return caches.delete(cacheName);
+                }
+
+                return Promise.resolve(false);
+            })
+        );
 
         await self.clients.claim();
     })());
 });
 
-function shouldHandleRequest(request, url) {
-    if (request.method !== "GET" || url.origin !== self.location.origin) {
+function isCacheableRequest(request, url) {
+    if (
+        request.method !== "GET" ||
+        url.origin !== self.location.origin
+    ) {
         return false;
     }
 
-    // Never cache API responses, authentication data, or server endpoints.
+    // Never cache API, authentication, or server-side endpoints.
     if (
         url.pathname.startsWith("/api/") ||
         url.pathname.startsWith("/actuator/") ||
@@ -87,58 +45,108 @@ function shouldHandleRequest(request, url) {
         return false;
     }
 
-    const isHtml = request.mode === "navigate" || url.pathname.endsWith(".html");
-    const isFrontendAsset =
+    return (
+        request.mode === "navigate" ||
+        url.pathname.endsWith(".html") ||
         url.pathname.startsWith("/css/") ||
         url.pathname.startsWith("/js/") ||
         url.pathname.startsWith("/components/") ||
-        /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?)$/i.test(url.pathname);
-
-    return isHtml || isFrontendAsset;
+        /\.(?:css|js|svg|png|jpg|jpeg|webp|ico|woff2?)$/i.test(url.pathname)
+    );
 }
 
-self.addEventListener("fetch", event => {
-    const request = event.request;
-    const url = new URL(request.url);
+function isHtmlRequest(request, url) {
+    return (
+        request.mode === "navigate" ||
+        url.pathname.endsWith(".html") ||
+        url.pathname === "/"
+    );
+}
 
-    if (!shouldHandleRequest(request, url)) {
-        return;
-    }
+async function networkFirst(request, cache, cacheKey) {
+    try {
+        const response = await fetch(request);
 
-    const cacheKey = new Request(url.origin + url.pathname + url.search, {
-        method: "GET"
-    });
+        if (
+            response &&
+            response.ok &&
+            response.type === "basic"
+        ) {
+            await cache.put(cacheKey, response.clone());
+        }
 
-    // Cache-first for frontend documents and assets. This avoids another
-    // Render round trip every time the user moves between pages.
-    event.respondWith((async () => {
-        const cache = await caches.open(CACHE_NAME);
+        return response;
+
+    } catch (error) {
         const cached = await cache.match(cacheKey);
 
         if (cached) {
             return cached;
         }
 
-        try {
-            const response = await fetch(request);
+        return new Response(
+            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>SmartStock</title><body><p>Unable to load this page. Please check your connection and try again.</p></body></html>",
+            {
+                status: 503,
+                headers: {
+                    "Content-Type": "text/html; charset=utf-8"
+                }
+            }
+        );
+    }
+}
 
-            if (response && response.ok && response.type === "basic") {
+async function staleWhileRevalidate(request, cache, cacheKey) {
+    const cached = await cache.match(cacheKey);
+
+    const networkUpdate = fetch(request)
+        .then(async response => {
+            if (
+                response &&
+                response.ok &&
+                response.type === "basic"
+            ) {
                 await cache.put(cacheKey, response.clone());
             }
 
             return response;
-        } catch (error) {
-            if (request.mode === "navigate") {
-                return new Response(
-                    "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>SmartStock</title><body><p>Unable to load this page. Please check your connection and try again.</p></body></html>",
-                    {
-                        status: 503,
-                        headers: { "Content-Type": "text/html; charset=utf-8" }
-                    }
-                );
-            }
+        })
+        .catch(() => null);
 
-            return new Response("", { status: 504 });
+    // Return cached frontend resources immediately when available.
+    if (cached) {
+        return cached;
+    }
+
+    const response = await networkUpdate;
+
+    if (response) {
+        return response;
+    }
+
+    return new Response("", { status: 504 });
+}
+
+self.addEventListener("fetch", event => {
+    const request = event.request;
+    const url = new URL(request.url);
+
+    if (!isCacheableRequest(request, url)) {
+        return;
+    }
+
+    const cacheKey = new Request(
+        url.origin + url.pathname + url.search,
+        { method: "GET" }
+    );
+
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE_NAME);
+
+        if (isHtmlRequest(request, url)) {
+            return networkFirst(request, cache, cacheKey);
         }
+
+        return staleWhileRevalidate(request, cache, cacheKey);
     })());
 });

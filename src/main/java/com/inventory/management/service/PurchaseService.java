@@ -157,7 +157,7 @@ public class PurchaseService {
 
     @Transactional(readOnly = true)
     public List<PurchaseResponse> getAllPurchases() {
-        return purchaseRepository.findAll()
+        return purchaseRepository.findAllWithDetails()
                 .stream()
                 .map(this::convertToResponse)
                 .toList();

@@ -110,7 +110,7 @@ public class SalesService {
 
     @Transactional(readOnly = true)
     public List<SalesResponse> getAllSales() {
-        return salesRepository.findAll()
+        return salesRepository.findAllWithDetails()
                 .stream()
                 .map(this::convertToResponse)
                 .toList();

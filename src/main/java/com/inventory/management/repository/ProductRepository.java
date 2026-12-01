@@ -50,4 +50,52 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Optional<Product> findByIdForUpdate(
             @Param("productId") Long productId
     );
+
+    /*
+     * Inventory summary:
+     * Let TiDB calculate totals instead of loading every Product entity.
+     */
+    @Query(value = """
+            SELECT
+                CAST(COUNT(*) AS SIGNED) AS totalProducts,
+
+                CAST(COUNT(CASE WHEN active = 1 THEN 1 END) AS SIGNED)
+                    AS activeProducts,
+
+                CAST(COUNT(CASE WHEN active = 0 THEN 1 END) AS SIGNED)
+                    AS inactiveProducts,
+
+                CAST(COALESCE(SUM(COALESCE(quantity, 0)), 0) AS SIGNED)
+                    AS totalStockQuantity,
+
+                CAST(
+                    COALESCE(
+                        SUM(
+                            COALESCE(cost_price, 0)
+                            * COALESCE(quantity, 0)
+                        ),
+                        0
+                    ) AS DECIMAL(18, 2)
+                ) AS totalInventoryValue,
+
+                CAST(COUNT(
+                    CASE
+                        WHEN active = 1
+                         AND COALESCE(quantity, 0) > 0
+                         AND COALESCE(quantity, 0) <= COALESCE(minimum_stock, 0)
+                        THEN 1
+                    END
+                ) AS SIGNED) AS lowStockCount,
+
+                CAST(COUNT(
+                    CASE
+                        WHEN active = 1
+                         AND COALESCE(quantity, 0) = 0
+                        THEN 1
+                    END
+                ) AS SIGNED) AS outOfStockCount
+
+            FROM products
+            """, nativeQuery = true)
+    ProductInventorySummaryProjection getInventorySummary();
 }

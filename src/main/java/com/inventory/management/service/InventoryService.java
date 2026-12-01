@@ -13,6 +13,7 @@ import com.inventory.management.enums.StockMovementType;
 
 import com.inventory.management.exception.ProductNotFoundException;
 
+import com.inventory.management.repository.ProductInventorySummaryProjection;
 import com.inventory.management.repository.ProductRepository;
 import com.inventory.management.repository.StockMovementRepository;
 
@@ -311,71 +312,27 @@ public class InventoryService {
 
     // INVENTORY SUMMARY
 
+
     @Transactional(readOnly = true)
     public InventorySummaryResponse getInventorySummary() {
 
-        List<Product> products = productRepository.findAll();
-
-        long totalProducts = products.size();
-        long activeProducts = 0;
-        long inactiveProducts = 0;
-        long totalStockQuantity = 0;
-        long lowStockCount = 0;
-        long outOfStockCount = 0;
-
-        BigDecimal totalInventoryValue = BigDecimal.ZERO;
-
-        for (Product product : products) {
-
-            int quantity = product.getQuantity() == null
-                    ? 0
-                    : product.getQuantity();
-
-            int minimumStock = product.getMinimumStock() == null
-                    ? 0
-                    : product.getMinimumStock();
-
-            BigDecimal costPrice = product.getCostPrice() == null
-                    ? BigDecimal.ZERO
-                    : product.getCostPrice();
-
-            totalStockQuantity += quantity;
-
-            totalInventoryValue = totalInventoryValue.add(
-                    costPrice.multiply(BigDecimal.valueOf(quantity))
-            );
-
-            boolean active = Boolean.TRUE.equals(product.getActive());
-
-            if (active) {
-
-                activeProducts++;
-
-                if (quantity == 0) {
-                    outOfStockCount++;
-
-                } else if (quantity <= minimumStock) {
-                    lowStockCount++;
-                }
-
-            } else {
-                inactiveProducts++;
-            }
-        }
+        ProductInventorySummaryProjection summary =
+                productRepository.getInventorySummary();
 
         InventorySummaryResponse response =
                 new InventorySummaryResponse();
 
-        response.setTotalProducts(totalProducts);
-        response.setActiveProducts(activeProducts);
-        response.setInactiveProducts(inactiveProducts);
-        response.setTotalStockQuantity(totalStockQuantity);
-        response.setTotalInventoryValue(totalInventoryValue);
-        response.setLowStockCount(lowStockCount);
-        response.setOutOfStockCount(outOfStockCount);
+        response.setTotalProducts(summary.getTotalProducts());
+        response.setActiveProducts(summary.getActiveProducts());
+        response.setInactiveProducts(summary.getInactiveProducts());
+        response.setTotalStockQuantity(summary.getTotalStockQuantity());
+        response.setTotalInventoryValue(summary.getTotalInventoryValue());
+        response.setLowStockCount(summary.getLowStockCount());
+        response.setOutOfStockCount(summary.getOutOfStockCount());
 
         return response;
     }
+
 
     // CONVERT STOCK BALANCE RESPONSE
 
