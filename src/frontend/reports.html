@@ -1,0 +1,290 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Reports & Analytics | SmartStock</title>
+    <script src="/js/auth.js"></script>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/sidebar.css">
+    <link rel="stylesheet" href="/css/reports.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="/js/sidebar.js" defer></script>
+    <script src="/js/reports.js" defer></script>
+</head>
+
+<body>
+
+<div class="app-shell">
+
+    <div id="sidebar-container"></div>
+
+    <main class="report-main">
+
+        <header class="report-header">
+
+            <div>
+                <p class="workspace-label">SMARTSTOCK WORKSPACE</p>
+                <h1>Reports & Analytics</h1>
+                <p class="welcome-text">
+                    Generate and manage your business reports.
+                </p>
+            </div>
+
+            <div class="report-header-actions">
+
+                <button class="report-button report-button--secondary"
+                        id="refresh-button">
+                    ↻ Refresh
+                </button>
+
+                <button class="report-button report-button--primary"
+                        id="generate-button">
+                    Generate Report
+                </button>
+
+                <button class="report-button report-button--pdf"
+                        id="pdf-button" disabled>
+                    ↓ Export PDF
+                </button>
+
+            </div>
+
+        </header>
+
+        <section class="report-filter-card">
+
+            <div class="filter-heading">
+                <h2>Report Parameters</h2>
+                <p>Choose the reporting period and report details.</p>
+            </div>
+
+            <div class="filter-controls">
+
+                <div class="filter-field" id="start-date-field">
+                    <label for="start-date">Start Date</label>
+                    <input type="date" id="start-date">
+                </div>
+
+                <div class="filter-field" id="end-date-field">
+                    <label for="end-date">End Date</label>
+                    <input type="date" id="end-date">
+                </div>
+
+                <div class="filter-field" id="top-n-field">
+                    <label for="top-n">Number of Products</label>
+                    <select id="top-n">
+                        <option value="5">Top 5</option>
+                        <option value="10">Top 10</option>
+                        <option value="15">Top 15</option>
+                        <option value="20">Top 20</option>
+                    </select>
+                </div>
+
+            </div>
+
+            <p class="filter-note">
+                Inventory Report uses current stock information.
+            </p>
+
+        </section>
+
+        <div id="report-status" class="report-status"></div>
+
+        <section class="report-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Available Reports</h2>
+                    <p>Select a report to generate.</p>
+                </div>
+            </div>
+
+            <div class="report-type-grid">
+
+                <button class="report-type-card is-active"
+                        data-report="dashboard">
+
+                    <span class="report-type-icon">▦</span>
+
+                    <span class="report-type-name">Overview</span>
+
+                    <span class="report-type-description">
+                        Business performance summary
+                    </span>
+
+                </button>
+
+                <button class="report-type-card"
+                        data-report="sales">
+
+                    <span class="report-type-icon">↗</span>
+
+                    <span class="report-type-name">Sales Report</span>
+
+                    <span class="report-type-description">
+                        Sales transactions and revenue
+                    </span>
+
+                </button>
+
+                <button class="report-type-card"
+                        data-report="purchases">
+
+                    <span class="report-type-icon">↙</span>
+
+                    <span class="report-type-name">Purchase Report</span>
+
+                    <span class="report-type-description">
+                        Purchase transactions and expenses
+                    </span>
+
+                </button>
+
+                <button class="report-type-card"
+                        data-report="profit">
+
+                    <span class="report-type-icon">◇</span>
+
+                    <span class="report-type-name">Profit Report</span>
+
+                    <span class="report-type-description">
+                        Revenue, cost and gross profit
+                    </span>
+
+                </button>
+
+                <button class="report-type-card"
+                        data-report="inventory">
+
+                    <span class="report-type-icon">▤</span>
+
+                    <span class="report-type-name">Inventory Report</span>
+
+                    <span class="report-type-description">
+                        Current stock and inventory value
+                    </span>
+
+                </button>
+
+                <button class="report-type-card"
+                        data-report="top-selling-products">
+
+                    <span class="report-type-icon">★</span>
+
+                    <span class="report-type-name">Top Products</span>
+
+                    <span class="report-type-description">
+                        Best-selling products
+                    </span>
+
+                </button>
+
+                <button class="report-type-card"
+                        data-report="monthly-sales">
+
+                    <span class="report-type-icon">▥</span>
+
+                    <span class="report-type-name">Monthly Sales</span>
+
+                    <span class="report-type-description">
+                        Monthly sales performance
+                    </span>
+
+                </button>
+
+            </div>
+
+        </section>
+
+        <section class="report-output-section">
+
+            <div class="section-heading report-output-heading">
+
+                <div>
+                    <p class="section-kicker">REPORT OUTPUT</p>
+                    <h2 id="report-title">Overview Report</h2>
+                    <p id="report-subtitle">
+                        Generate a report to view your business performance.
+                    </p>
+                </div>
+
+                <span id="report-period" class="report-period"></span>
+
+            </div>
+
+            <div id="report-view">
+
+                <div class="report-placeholder">
+                    <div class="placeholder-icon">▤</div>
+                    <h3>No Report Generated</h3>
+                    <p>
+                        Select a report type and click Generate Report.
+                    </p>
+                </div>
+
+            </div>
+
+        </section>
+
+        <section class="generated-section">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>Generated Reports</h2>
+                    <p>
+                        Previously generated reports saved in your system.
+                    </p>
+                </div>
+
+                <span class="generated-count" id="generated-count">
+                    0 Reports
+                </span>
+
+            </div>
+
+            <div class="generated-table-wrapper">
+
+                <table class="generated-table">
+
+                    <thead>
+                    <tr>
+                        <th>Report Name</th>
+                        <th>Report Type</th>
+                        <th>Reporting Period</th>
+                        <th>Generated At</th>
+                        <th class="action-column">Actions</th>
+                    </tr>
+                    </thead>
+
+                    <tbody id="generated-reports-body">
+
+                    <tr>
+                        <td colspan="5" class="table-empty">
+                            Loading generated reports...
+                        </td>
+                    </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <footer class="report-footer">
+            <span>SmartStock Inventory Management System</span>
+            <span>Reports & Analytics</span>
+        </footer>
+
+    </main>
+
+</div>
+
+</body>
+</html>
