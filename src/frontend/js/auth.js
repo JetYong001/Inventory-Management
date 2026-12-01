@@ -5,6 +5,8 @@
     if (window.__SMARTSTOCK_AUTH_STARTED__) return;
     window.__SMARTSTOCK_AUTH_STARTED__ = true;
 
+    const BACKEND_BASE_URL = "https://smartstock.hostless.app";
+    const BACKEND_ORIGIN = new URL(BACKEND_BASE_URL).origin;
     const originalFetch = window.fetch.bind(window);
 
     function getToken() {
@@ -21,9 +23,10 @@
 
     function handleUnauthorized() {
         if (window.top !== window) {
-            window.parent.postMessage({
-                type: "smartstock:unauthorized"
-            }, window.location.origin);
+            window.parent.postMessage(
+                { type: "smartstock:unauthorized" },
+                window.location.origin
+            );
             return;
         }
 
@@ -35,47 +38,64 @@
     }
 
     window.fetch = async function (input, init = {}) {
-        const requestUrl = input instanceof Request
-            ? input.url
-            : input;
+        const request = input instanceof Request ? input : null;
+        const originalUrl = request ? request.url : String(input);
 
         let url;
 
         try {
-            url = new URL(requestUrl, window.location.origin);
+            url = new URL(originalUrl, window.location.origin);
         } catch {
             return originalFetch(input, init);
         }
 
-        const isApi = url.origin === window.location.origin
-            && url.pathname.startsWith("/api/");
+        const isFrontendApi =
+            url.origin === window.location.origin &&
+            url.pathname.startsWith("/api/");
 
-        const isAuthEndpoint = url.pathname.startsWith("/api/auth/");
+        const isBackendApi =
+            url.origin === BACKEND_ORIGIN &&
+            url.pathname.startsWith("/api/");
 
-        if (!isApi || isAuthEndpoint) {
+        if (!isFrontendApi && !isBackendApi) {
             return originalFetch(input, init);
         }
 
+        // Redirect frontend API requests to the public backend.
+        const targetUrl = isFrontendApi
+            ? new URL(url.pathname + url.search, BACKEND_BASE_URL)
+            : url;
+
+        const isLoginEndpoint =
+            targetUrl.pathname === "/api/auth/login";
+
         const headers = new Headers(
-            input instanceof Request ? input.headers : undefined
+            request ? request.headers : undefined
         );
 
         new Headers(init.headers || {}).forEach((value, key) => {
             headers.set(key, value);
         });
 
-        const token = getToken();
+        // Attach JWT to protected API requests.
+        if (!isLoginEndpoint) {
+            const token = getToken();
 
-        if (token && !headers.has("Authorization")) {
-            headers.set("Authorization", "Bearer " + token);
+            if (token && !headers.has("Authorization")) {
+                headers.set("Authorization", `Bearer ${token}`);
+            }
         }
 
-        const response = await originalFetch(input, {
+        const fetchInput = request
+            ? new Request(targetUrl.href, request)
+            : targetUrl.href;
+
+        const response = await originalFetch(fetchInput, {
             ...init,
             headers
         });
 
-        if (response.status === 401) {
+        if (response.status === 401 && !isLoginEndpoint) {
             handleUnauthorized();
         }
 
