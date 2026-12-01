@@ -2,19 +2,36 @@
 "use strict";
 
 (() => {
+    if (window.__SMARTSTOCK_AUTH_STARTED__) return;
+    window.__SMARTSTOCK_AUTH_STARTED__ = true;
+
     const originalFetch = window.fetch.bind(window);
 
-    function getAccessToken() {
+    function getToken() {
         return localStorage.getItem("accessToken")
             || sessionStorage.getItem("accessToken");
     }
 
-    function clearAuthentication() {
-        localStorage.removeItem("accessToken");
-        localStorage.removeItem("user");
+    function clearAuth() {
+        ["accessToken", "user"].forEach(key => {
+            localStorage.removeItem(key);
+            sessionStorage.removeItem(key);
+        });
+    }
 
-        sessionStorage.removeItem("accessToken");
-        sessionStorage.removeItem("user");
+    function handleUnauthorized() {
+        if (window.top !== window) {
+            window.parent.postMessage({
+                type: "smartstock:unauthorized"
+            }, window.location.origin);
+            return;
+        }
+
+        clearAuth();
+
+        if (!window.location.pathname.endsWith("/login.html")) {
+            window.location.replace("/login.html");
+        }
     }
 
     window.fetch = async function (input, init = {}) {
@@ -30,13 +47,12 @@
             return originalFetch(input, init);
         }
 
-        const isSameOrigin = url.origin === window.location.origin;
-        const isApiRequest = isSameOrigin
+        const isApi = url.origin === window.location.origin
             && url.pathname.startsWith("/api/");
 
-        const isAuthRequest = url.pathname.startsWith("/api/auth/");
+        const isAuthEndpoint = url.pathname.startsWith("/api/auth/");
 
-        if (!isApiRequest || isAuthRequest) {
+        if (!isApi || isAuthEndpoint) {
             return originalFetch(input, init);
         }
 
@@ -48,10 +64,10 @@
             headers.set(key, value);
         });
 
-        const token = getAccessToken();
+        const token = getToken();
 
         if (token && !headers.has("Authorization")) {
-            headers.set("Authorization", `Bearer ${token}`);
+            headers.set("Authorization", "Bearer " + token);
         }
 
         const response = await originalFetch(input, {
@@ -60,11 +76,7 @@
         });
 
         if (response.status === 401) {
-            clearAuthentication();
-
-            if (!window.location.pathname.endsWith("/login.html")) {
-                window.location.replace("/login.html");
-            }
+            handleUnauthorized();
         }
 
         return response;
