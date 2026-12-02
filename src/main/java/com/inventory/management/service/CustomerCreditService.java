@@ -3,10 +3,7 @@ package com.inventory.management.service;
 import com.inventory.management.dto.request.CustomerCreditApplicationRequest;
 import com.inventory.management.dto.request.CustomerCreditReversalRequest;
 
-import com.inventory.management.dto.response.CustomerCreditApplicationResponse;
-import com.inventory.management.dto.response.CustomerCreditBalanceResponse;
-import com.inventory.management.dto.response.CustomerCreditReversalResponse;
-import com.inventory.management.dto.response.CustomerCreditTransactionResponse;
+import com.inventory.management.dto.response.*;
 
 import com.inventory.management.entity.Customer;
 import com.inventory.management.entity.CustomerCreditTransaction;
@@ -704,5 +701,36 @@ public class CustomerCreditService {
         }
 
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public List<CreditAccountSummaryResponse> getCreditAccountSummaries() {
+
+        return transactionRepository.getActiveCustomerCreditSummaries(
+                        CustomerCreditTransactionType.CREDIT_NOTE_ISSUED,
+                        CustomerCreditTransactionType.CREDIT_APPLIED,
+                        CustomerCreditTransactionType.CREDIT_APPLICATION_REVERSED,
+                        CustomerCreditTransactionType.REFUND
+                ).stream()
+                .map(row -> new CreditAccountSummaryResponse(
+                        ((Number) row[0]).longValue(),
+                        toBigDecimal(row[1]),
+                        toBigDecimal(row[2]).max(ZERO),
+                        toBigDecimal(row[3]),
+                        toBigDecimal(row[4])
+                ))
+                .toList();
+    }
+
+    private BigDecimal toBigDecimal(Object value) {
+        if (value == null) {
+            return ZERO;
+        }
+
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
+
+        return new BigDecimal(value.toString());
     }
 }

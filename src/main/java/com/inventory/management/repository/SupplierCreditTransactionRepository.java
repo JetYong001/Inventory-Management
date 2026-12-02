@@ -86,4 +86,64 @@ public interface SupplierCreditTransactionRepository
             @Param("transactionTypes")
             List<SupplierCreditTransactionType> transactionTypes
     );
+    @Query("""
+        SELECT
+            t.supplier.id,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN t.transactionType = :issuedType
+                        THEN ABS(t.amount)
+                        ELSE 0
+                    END
+                ), 0
+            ),
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN t.transactionType = :appliedType
+                        THEN ABS(t.amount)
+
+                        WHEN t.transactionType = :reversedType
+                        THEN -ABS(t.amount)
+
+                        ELSE 0
+                    END
+                ), 0
+            ),
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN t.transactionType = :refundType
+                        THEN ABS(t.amount)
+                        ELSE 0
+                    END
+                ), 0
+            ),
+
+            COALESCE(SUM(t.amount), 0)
+
+        FROM SupplierCreditTransaction t
+
+        WHERE t.supplier.active = true
+
+        GROUP BY t.supplier.id
+        """)
+    List<Object[]> getActiveSupplierCreditSummaries(
+            @Param("issuedType")
+            SupplierCreditTransactionType issuedType,
+
+            @Param("appliedType")
+            SupplierCreditTransactionType appliedType,
+
+            @Param("reversedType")
+            SupplierCreditTransactionType reversedType,
+
+            @Param("refundType")
+            SupplierCreditTransactionType refundType
+    );
+
 }

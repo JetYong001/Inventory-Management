@@ -158,6 +158,35 @@ public class ProductService {
         return convertToResponse(productRepository.save(product));
     }
 
+    @Transactional(readOnly = true)
+    public Page<ProductResponse> searchProducts(
+            String keyword,
+            Boolean active,
+            Long categoryId,
+            int page,
+            int size,
+            String sortBy,
+            String direction
+    ) {
+        Pageable pageable = createPageable(
+                page,
+                size,
+                sortBy,
+                direction
+        );
+
+        String searchKeyword = keyword == null
+                ? ""
+                : keyword.trim();
+
+        return productRepository.searchProductsWithFilters(
+                searchKeyword,
+                active,
+                categoryId,
+                pageable
+        ).map(this::convertToResponse);
+    }
+
     private Product findProductById(Long id) {
         return productRepository.findById(id)
                 .orElseThrow(() -> new ProductNotFoundException(

@@ -75,15 +75,16 @@ public class ProductController {
     public ResponseEntity<Page<ProductResponse>> searchProducts(
             @RequestParam String keyword,
             @RequestParam(required = false) Boolean active,
+            @RequestParam(required = false) Long categoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "productName") String sortBy,
             @RequestParam(defaultValue = "asc") String direction
     ) {
-
         Page<ProductResponse> products = productService.searchProducts(
                 keyword,
                 active,
+                categoryId,
                 page,
                 size,
                 sortBy,

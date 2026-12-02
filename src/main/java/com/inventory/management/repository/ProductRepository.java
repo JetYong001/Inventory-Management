@@ -238,4 +238,30 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate
     );
+
+    @Query("""
+        SELECT p
+        FROM Product p
+        WHERE (
+            :active IS NULL
+            OR p.active = :active
+        )
+        AND (
+            :categoryId IS NULL
+            OR p.category.id = :categoryId
+        )
+        AND (
+            :keyword = ''
+            OR LOWER(p.productCode)
+                LIKE LOWER(CONCAT('%', :keyword, '%'))
+            OR LOWER(p.productName)
+                LIKE LOWER(CONCAT('%', :keyword, '%'))
+        )
+        """)
+    Page<Product> searchProductsWithFilters(
+            @Param("keyword") String keyword,
+            @Param("active") Boolean active,
+            @Param("categoryId") Long categoryId,
+            Pageable pageable
+    );
 }

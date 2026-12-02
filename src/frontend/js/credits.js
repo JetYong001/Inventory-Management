@@ -2,6 +2,9 @@
 (() => {
     "use strict";
 
+    let salesInvoicesLoaded = false;
+    let purchaseInvoicesLoaded = false;
+
     const API = {
         customers: "/api/customers",
         suppliers: "/api/suppliers",
@@ -10,6 +13,8 @@
         salesInvoices: "/api/sales-invoices",
         purchaseInvoices: "/api/purchase-invoices"
     };
+
+
 
     const $ = id => document.getElementById(id);
 
@@ -256,25 +261,35 @@
 
     function calculateTotal(accounts, field) {
         return accounts.reduce((total, account) => {
-            return total + number(account._credit?.[field]);
+            const summary = account._creditSummary
+                || account._credit
+                || {};
+
+            return total + number(summary[field]);
         }, 0);
     }
 
     function hasBalanceFailure(accounts) {
-        return accounts.some(account => !account._credit);
+        return accounts.some(account => !account._creditSummary);
     }
 
     function updateSummary() {
         const customerAvailable = canCustomer
             ? hasBalanceFailure(customers)
                 ? null
-                : calculateTotal(customers, "availableCreditBalance")
+                : calculateTotal(
+                    customers,
+                    "availableCreditBalance"
+                )
             : null;
 
         const supplierAvailable = canSupplier
             ? hasBalanceFailure(suppliers)
                 ? null
-                : calculateTotal(suppliers, "availableCreditBalance")
+                : calculateTotal(
+                    suppliers,
+                    "availableCreditBalance"
+                )
             : null;
 
         const permittedAccounts = [
@@ -286,21 +301,31 @@
 
         const issued = totalsFailed
             ? null
-            : calculateTotal(permittedAccounts, "totalCreditIssued");
+            : calculateTotal(
+                permittedAccounts,
+                "totalCreditIssued"
+            );
 
         const applied = totalsFailed
             ? null
-            : calculateTotal(permittedAccounts, "totalCreditApplied");
+            : calculateTotal(
+                permittedAccounts,
+                "totalCreditApplied"
+            );
 
         const refunded = totalsFailed
             ? null
-            : calculateTotal(permittedAccounts, "totalRefunded");
+            : calculateTotal(
+                permittedAccounts,
+                "totalRefunded"
+            );
 
         const totalAvailable =
-            customerAvailable === null && canCustomer
-            || supplierAvailable === null && canSupplier
+            (customerAvailable === null && canCustomer)
+            || (supplierAvailable === null && canSupplier)
                 ? null
-                : (customerAvailable || 0) + (supplierAvailable || 0);
+                : (customerAvailable || 0)
+                + (supplierAvailable || 0);
 
         $("summary-customer-available").textContent =
             !canCustomer
@@ -317,13 +342,19 @@
                     : money(supplierAvailable);
 
         $("summary-issued").textContent =
-            issued === null ? "Unavailable" : money(issued);
+            issued === null
+                ? "Unavailable"
+                : money(issued);
 
         $("summary-applied").textContent =
-            applied === null ? "Unavailable" : money(applied);
+            applied === null
+                ? "Unavailable"
+                : money(applied);
 
         $("summary-refunded").textContent =
-            refunded === null ? "Unavailable" : money(refunded);
+            refunded === null
+                ? "Unavailable"
+                : money(refunded);
 
         $("summary-total-available").textContent =
             totalAvailable === null
@@ -380,15 +411,10 @@
                         : [];
                 })
             );
-
-            tasks.push(
-                request(API.salesInvoices).then(data => {
-                    salesInvoices = Array.isArray(data) ? data : [];
-                })
-            );
         } else {
             customers = [];
             salesInvoices = [];
+            salesInvoicesLoaded = false;
         }
 
         if (canSupplier) {
@@ -399,15 +425,10 @@
                         : [];
                 })
             );
-
-            tasks.push(
-                request(API.purchaseInvoices).then(data => {
-                    purchaseInvoices = Array.isArray(data) ? data : [];
-                })
-            );
         } else {
             suppliers = [];
             purchaseInvoices = [];
+            purchaseInvoicesLoaded = false;
         }
 
         await Promise.all(tasks);
@@ -440,11 +461,63 @@
         const tasks = [];
 
         if (canCustomer) {
-            tasks.push(loadBalancesForType("CUSTOMER"));
+            tasks.push(
+                request(`${API.customerCredits}/summary`)
+                    .then(data => {
+                        const summaries = Array.isArray(data)
+                            ? data
+                            : [];
+
+                        const summaryMap = new Map(
+                            summaries.map(item => [
+                                Number(item.accountId),
+                                item
+                            ])
+                        );
+
+                        customers.forEach(account => {
+                            account._creditSummary =
+                                summaryMap.get(Number(account.id))
+                                || {
+                                    accountId: account.id,
+                                    totalCreditIssued: 0,
+                                    totalCreditApplied: 0,
+                                    totalRefunded: 0,
+                                    availableCreditBalance: 0
+                                };
+                        });
+                    })
+            );
         }
 
         if (canSupplier) {
-            tasks.push(loadBalancesForType("SUPPLIER"));
+            tasks.push(
+                request(`${API.supplierCredits}/summary`)
+                    .then(data => {
+                        const summaries = Array.isArray(data)
+                            ? data
+                            : [];
+
+                        const summaryMap = new Map(
+                            summaries.map(item => [
+                                Number(item.accountId),
+                                item
+                            ])
+                        );
+
+                        suppliers.forEach(account => {
+                            account._creditSummary =
+                                summaryMap.get(Number(account.id))
+                                || {
+                                    accountId: account.id,
+                                    totalCreditIssued: 0,
+                                    totalCreditApplied: 0,
+                                    totalRefunded: 0,
+                                    availableCreditBalance: 0
+                                };
+                        });
+                    })
+            );
         }
 
         await Promise.all(tasks);
@@ -558,48 +631,51 @@
 
         if (!filtered.length) {
             accountBody.innerHTML = `
-                <tr>
-                    <td colspan="3" class="table-empty">
-                        No accounts found.
-                    </td>
-                </tr>
-            `;
+            <tr>
+                <td colspan="3" class="table-empty">
+                    No accounts found.
+                </td>
+            </tr>
+        `;
             return;
         }
 
         accountBody.innerHTML = filtered.map(account => {
-            const balance = account._credit
-                ? money(account._credit.availableCreditBalance)
+            const summary = account._creditSummary
+                || account._credit;
+
+            const balance = summary
+                ? money(summary.availableCreditBalance)
                 : "Unavailable";
 
             const selected = selectedAccount
                 && Number(selectedAccount.id) === Number(account.id);
 
             return `
-                <tr class="${selected ? "selected-row" : ""}">
-                    <td>
-                        <div class="account-name-cell">
-                            <strong>${safe(getAccountName(account))}</strong>
-                            <small>${safe(getAccountCode(account))}</small>
-                        </div>
-                    </td>
+            <tr class="${selected ? "selected-row" : ""}">
+                <td>
+                    <div class="account-name-cell">
+                        <strong>${safe(getAccountName(account))}</strong>
+                        <small>${safe(getAccountCode(account))}</small>
+                    </div>
+                </td>
 
-                    <td>
-                        <span class="account-balance">
-                            ${safe(balance)}
-                        </span>
-                    </td>
+                <td>
+                    <span class="account-balance">
+                        ${safe(balance)}
+                    </span>
+                </td>
 
-                    <td>
-                        <button
-                            class="view-account-button"
-                            type="button"
-                            data-account-id="${safe(account.id)}">
-                            View
-                        </button>
-                    </td>
-                </tr>
-            `;
+                <td>
+                    <button
+                        class="view-account-button"
+                        type="button"
+                        data-account-id="${safe(account.id)}">
+                        View
+                    </button>
+                </td>
+            </tr>
+        `;
         }).join("");
     }
 
@@ -614,6 +690,28 @@
                 </p>
             </div>
         `;
+    }
+
+    async function ensureCreditInvoicesLoaded() {
+        if (activeType === "CUSTOMER" && canCustomer) {
+            if (!salesInvoicesLoaded) {
+                const data = await request(API.salesInvoices);
+
+                salesInvoices = Array.isArray(data) ? data : [];
+                salesInvoicesLoaded = true;
+            }
+
+            return;
+        }
+
+        if (activeType === "SUPPLIER" && canSupplier) {
+            if (!purchaseInvoicesLoaded) {
+                const data = await request(API.purchaseInvoices);
+
+                purchaseInvoices = Array.isArray(data) ? data : [];
+                purchaseInvoicesLoaded = true;
+            }
+        }
     }
 
     async function loadSelectedAccount() {
@@ -922,21 +1020,22 @@
         });
     }
 
-    function openApplyModal() {
-        if (!selectedAccount || !selectedBalance) return;
+    async function openApplyModal() {
+        if (!selectedAccount || !selectedBalance) {
+            return;
+        }
 
-        currentInvoices = getAvailableInvoices();
+        const invoiceSelect = $("invoice-select");
+        const submitButton = $("apply-submit");
 
-        $("invoice-select").innerHTML = `
-            <option value="">Select an outstanding invoice</option>
+        applyModal.hidden = false;
 
-            ${currentInvoices.map(invoice => `
-                <option value="${safe(invoice.id)}">
-                    ${safe(invoice.invoiceNumber)}
-                    — Outstanding: ${money(invoice.outstandingAmount)}
-                </option>
-            `).join("")}
-        `;
+        invoiceSelect.innerHTML = `
+        <option value="">Loading outstanding invoices...</option>
+    `;
+
+        invoiceSelect.disabled = true;
+        submitButton.disabled = true;
 
         $("apply-title").textContent =
             activeType === "CUSTOMER"
@@ -954,16 +1053,41 @@
         $("apply-remarks").value = "";
         $("apply-error").textContent = "";
 
-        $("invoice-balance-hint").textContent =
-            currentInvoices.length
-                ? "Select an invoice to view its outstanding balance."
-                : "No outstanding invoices found for this account.";
+        try {
+            await ensureCreditInvoicesLoaded();
 
-        $("apply-submit").disabled =
-            currentInvoices.length === 0
-            || number(selectedBalance.availableCreditBalance) <= 0;
+            currentInvoices = getAvailableInvoices();
 
-        applyModal.hidden = false;
+            invoiceSelect.innerHTML = `
+            <option value="">Select an outstanding invoice</option>
+
+            ${currentInvoices.map(invoice => `
+                <option value="${safe(invoice.id)}">
+                    ${safe(invoice.invoiceNumber)}
+                    — Outstanding: ${money(invoice.outstandingAmount)}
+                </option>
+            `).join("")}
+        `;
+
+            $("invoice-balance-hint").textContent =
+                currentInvoices.length
+                    ? "Select an invoice to view its outstanding balance."
+                    : "No outstanding invoices found for this account.";
+
+            submitButton.disabled =
+                currentInvoices.length === 0
+                || number(selectedBalance.availableCreditBalance) <= 0;
+
+        } catch (error) {
+            invoiceSelect.innerHTML = `
+            <option value="">Unable to load invoices</option>
+        `;
+
+            $("apply-error").textContent = error.message;
+
+        } finally {
+            invoiceSelect.disabled = false;
+        }
     }
 
     function selectedInvoice() {
@@ -1167,20 +1291,17 @@
         await loadAllBalances();
 
         if (selectedAccount) {
+            const accountId = Number(selectedAccount.id);
+
             const refreshedAccount = getAccounts().find(
-                account =>
-                    Number(account.id) === Number(selectedAccount.id)
+                account => Number(account.id) === accountId
             );
 
             if (refreshedAccount) {
                 selectedAccount = refreshedAccount;
-                selectedBalance = refreshedAccount._credit;
 
-                if (selectedBalance) {
-                    renderDetails();
-                } else {
-                    await loadSelectedAccount();
-                }
+                // Reload the selected account's transaction details only.
+                await loadSelectedAccount();
             } else {
                 selectedAccount = null;
                 selectedBalance = null;

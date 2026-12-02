@@ -4,10 +4,7 @@ import com.inventory.management.dto.request.SupplierCreditApplicationRequest;
 import com.inventory.management.dto.request.SupplierCreditReversalRequest;
 import com.inventory.management.dto.request.SupplierRefundRequest;
 
-import com.inventory.management.dto.response.SupplierCreditApplicationResponse;
-import com.inventory.management.dto.response.SupplierCreditBalanceResponse;
-import com.inventory.management.dto.response.SupplierCreditReversalResponse;
-import com.inventory.management.dto.response.SupplierRefundResponse;
+import com.inventory.management.dto.response.*;
 
 import com.inventory.management.service.SupplierCreditService;
 import com.inventory.management.service.SupplierRefundService;
@@ -42,6 +39,20 @@ public class SupplierCreditController {
     ) {
         return ResponseEntity.ok(
                 supplierCreditService.getSupplierCreditBalance(supplierId)
+        );
+    }
+
+    @GetMapping("/refunds")
+    public ResponseEntity<List<SupplierRefundResponse>> getAllRefunds() {
+        return ResponseEntity.ok(
+                supplierRefundService.getAllRefunds()
+        );
+    }
+
+    @GetMapping("/summary")
+    public ResponseEntity<List<CreditAccountSummaryResponse>> getCreditAccountSummaries() {
+        return ResponseEntity.ok(
+                supplierCreditService.getCreditAccountSummaries()
         );
     }
 

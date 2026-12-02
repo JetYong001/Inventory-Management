@@ -478,32 +478,33 @@ document.addEventListener("DOMContentLoaded", () => {
         clearPageMessage();
 
         el.tableBody.innerHTML = `
-            <tr>
-                <td colspan="8" class="table-empty">
-                    Loading refunds...
-                </td>
-            </tr>
-        `;
+        <tr>
+            <td colspan="8" class="table-empty">
+                Loading refunds...
+            </td>
+        </tr>
+    `;
 
         try {
-            if (!configurePermissions()) return;
+            if (!configurePermissions()) {
+                return;
+            }
 
             const requests = [];
 
             if (canCustomerRefund) {
                 requests.push(
-                    api("/api/customers").then(async result => {
+                    api("/api/customers").then(result => {
                         state.customers = array(result);
+                    })
+                );
 
-                        const history = await loadHistory(
-                            state.customers,
-                            "CUSTOMER"
-                        );
-
-                        return {
-                            type: "CUSTOMER",
-                            ...history
-                        };
+                requests.push(
+                    api("/api/customer-refunds").then(result => {
+                        return array(result).map(item => ({
+                            ...item,
+                            type: "CUSTOMER"
+                        }));
                     })
                 );
             } else {
@@ -512,18 +513,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (canSupplierRefund) {
                 requests.push(
-                    api("/api/suppliers").then(async result => {
+                    api("/api/suppliers").then(result => {
                         state.suppliers = array(result);
+                    })
+                );
 
-                        const history = await loadHistory(
-                            state.suppliers,
-                            "SUPPLIER"
-                        );
-
-                        return {
-                            type: "SUPPLIER",
-                            ...history
-                        };
+                requests.push(
+                    api("/api/supplier-credits/refunds").then(result => {
+                        return array(result).map(item => ({
+                            ...item,
+                            type: "SUPPLIER"
+                        }));
                     })
                 );
             } else {
@@ -533,39 +533,37 @@ document.addEventListener("DOMContentLoaded", () => {
             const results = await Promise.all(requests);
 
             state.refunds = results
-                .flatMap(result => result.records)
-                .sort((a, b) =>
-                        new Date(
-                            b.createdAt || b.refundDate || 0
-                        ) - new Date(
-                            a.createdAt || a.refundDate || 0
-                        )
-                );
+                .filter(Array.isArray)
+                .flat()
+                .sort((a, b) => {
+                    const dateA = new Date(
+                        a.createdAt || a.refundDate || 0
+                    ).getTime();
+
+                    const dateB = new Date(
+                        b.createdAt || b.refundDate || 0
+                    ).getTime();
+
+                    return dateB - dateA;
+                });
 
             renderSummary();
             renderTable();
 
-            const failed = results.reduce(
-                (sum, result) => sum + result.failed,
-                0
-            );
-
-            if (failed) {
-                showPageMessage(
-                    `${failed} account refund histories could not be loaded. Other records are displayed.`
-                );
-            }
-
         } catch (error) {
-            console.error(error);
+            console.error("Refund loading failed:", error);
+
+            state.refunds = [];
+
+            renderSummary();
 
             el.tableBody.innerHTML = `
-                <tr>
-                    <td colspan="8" class="table-empty">
-                        Unable to load refund records.
-                    </td>
-                </tr>
-            `;
+            <tr>
+                <td colspan="8" class="table-empty">
+                    Unable to load refund records.
+                </td>
+            </tr>
+        `;
 
             showPageMessage(error.message);
         }

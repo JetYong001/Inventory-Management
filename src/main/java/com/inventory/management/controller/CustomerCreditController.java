@@ -4,10 +4,7 @@ import com.inventory.management.dto.request.CustomerCreditApplicationRequest;
 import com.inventory.management.dto.request.CustomerCreditReversalRequest;
 import com.inventory.management.dto.request.CustomerRefundRequest;
 
-import com.inventory.management.dto.response.CustomerCreditApplicationResponse;
-import com.inventory.management.dto.response.CustomerCreditBalanceResponse;
-import com.inventory.management.dto.response.CustomerCreditReversalResponse;
-import com.inventory.management.dto.response.CustomerRefundResponse;
+import com.inventory.management.dto.response.*;
 
 import com.inventory.management.service.CustomerCreditService;
 import com.inventory.management.service.CustomerRefundService;
@@ -44,6 +41,13 @@ public class CustomerCreditController {
                 customerCreditService.getCustomerCreditBalance(customerId)
         );
     }
+    @GetMapping("/summary")
+    public ResponseEntity<List<CreditAccountSummaryResponse>> getCreditAccountSummaries() {
+        return ResponseEntity.ok(
+                customerCreditService.getCreditAccountSummaries()
+        );
+    }
+
 
     @PostMapping("/apply")
     public ResponseEntity<CustomerCreditApplicationResponse> applyCustomerCredit(

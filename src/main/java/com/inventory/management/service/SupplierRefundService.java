@@ -332,4 +332,13 @@ public class SupplierRefundService {
 
         return response;
     }
+
+    @Transactional(readOnly = true)
+    public List<SupplierRefundResponse> getAllRefunds() {
+
+        return refundRepository.findAllByOrderByCreatedAtDesc()
+                .stream()
+                .map(this::convertToResponse)
+                .toList();
+    }
 }

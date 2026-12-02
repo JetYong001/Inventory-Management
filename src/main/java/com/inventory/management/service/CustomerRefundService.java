@@ -370,4 +370,13 @@ public class CustomerRefundService {
 
         return response;
     }
+
+    @Transactional(readOnly = true)
+    public List<CustomerRefundResponse> getAllRefunds() {
+
+        return refundRepository.findAllByOrderByCreatedAtDesc()
+                .stream()
+                .map(refund -> convertToResponse(refund, null))
+                .toList();
+    }
 }

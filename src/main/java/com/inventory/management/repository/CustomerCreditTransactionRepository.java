@@ -78,4 +78,64 @@ public interface CustomerCreditTransactionRepository
             @Param("transactionTypes")
             List<CustomerCreditTransactionType> transactionTypes
     );
+
+    @Query("""
+        SELECT
+            t.customer.id,
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN t.transactionType = :issuedType
+                        THEN ABS(t.amount)
+                        ELSE 0
+                    END
+                ), 0
+            ),
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN t.transactionType = :appliedType
+                        THEN ABS(t.amount)
+
+                        WHEN t.transactionType = :reversedType
+                        THEN -ABS(t.amount)
+
+                        ELSE 0
+                    END
+                ), 0
+            ),
+
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN t.transactionType = :refundType
+                        THEN ABS(t.amount)
+                        ELSE 0
+                    END
+                ), 0
+            ),
+
+            COALESCE(SUM(t.amount), 0)
+
+        FROM CustomerCreditTransaction t
+
+        WHERE t.customer.active = true
+
+        GROUP BY t.customer.id
+        """)
+    List<Object[]> getActiveCustomerCreditSummaries(
+            @Param("issuedType")
+            CustomerCreditTransactionType issuedType,
+
+            @Param("appliedType")
+            CustomerCreditTransactionType appliedType,
+
+            @Param("reversedType")
+            CustomerCreditTransactionType reversedType,
+
+            @Param("refundType")
+            CustomerCreditTransactionType refundType
+    );
 }

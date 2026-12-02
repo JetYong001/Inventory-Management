@@ -2,6 +2,9 @@
 
 (() => {
 
+    let salesLoaded = false;
+    let purchasesLoaded = false;
+
     const PAGE_SIZE = 10;
 
     const API = {
@@ -331,73 +334,65 @@
     ======================================== */
 
     async function loadAll() {
-
-        // Clear previous data before reloading.
         salesInvoices = [];
         purchaseInvoices = [];
 
-        sales = [];
-        purchases = [];
-
-
         const requests = [];
 
-
-        // ADMIN and SALES_STAFF can load sales invoices.
         if (canCreateSalesInvoice) {
-
             requests.push(
-
                 apiRequest(API.salesInvoices).then(result => {
-
                     salesInvoices = normalizeArray(result);
-
                 })
-
-            );
-
-
-            requests.push(
-
-                apiRequest(API.sales).then(result => {
-
-                    sales = normalizeArray(result);
-
-                })
-
             );
         }
 
-
-        // ADMIN and PURCHASE_STAFF can load purchase invoices.
         if (canCreatePurchaseInvoice) {
-
             requests.push(
-
                 apiRequest(API.purchaseInvoices).then(result => {
-
                     purchaseInvoices = normalizeArray(result);
-
                 })
-
-            );
-
-
-            requests.push(
-
-                apiRequest(API.purchases).then(result => {
-
-                    purchases = normalizeArray(result);
-
-                })
-
             );
         }
 
-
-        // Only permitted requests are executed.
         await Promise.all(requests);
     }
+    async function ensureSourceTransactionsLoaded() {
+        if (activeType === "SALES") {
+            if (!canCreateSalesInvoice) {
+                throw new Error(
+                    "You do not have permission to create sales invoices."
+                );
+            }
+
+            if (!salesLoaded) {
+                const result = await apiRequest(API.sales);
+
+                sales = normalizeArray(result);
+                salesLoaded = true;
+            }
+
+            return;
+        }
+
+        if (activeType === "PURCHASE") {
+            if (!canCreatePurchaseInvoice) {
+                throw new Error(
+                    "You do not have permission to create purchase invoices."
+                );
+            }
+
+            if (!purchasesLoaded) {
+                const result = await apiRequest(API.purchases);
+
+                purchases = normalizeArray(result);
+                purchasesLoaded = true;
+            }
+
+            return;
+        }
+    }
+
 
 
     /* ========================================
@@ -1057,45 +1052,52 @@
        CREATE INVOICE MODAL
     ======================================== */
 
-    function openCreateModal() {
-
+    async function openCreateModal() {
         const allowed = activeType === "SALES"
             ? canCreateSalesInvoice
             : canCreatePurchaseInvoice;
 
-
-        if (!allowed) return;
-
+        if (!allowed || isCreating) {
+            return;
+        }
 
         selectedSourceId = null;
-
-        isCreating = false;
-
 
         el.createTitle.textContent =
             activeType === "SALES"
                 ? "Create Sales Invoice"
                 : "Create Purchase Invoice";
 
-
         el.sourceSearch.value = "";
 
-
         el.createMessage.textContent = "";
-
         el.createMessage.classList.remove("show");
 
-
         el.confirmCreate.disabled = true;
+        el.confirmCreate.textContent = "Generate Invoice";
 
-        el.confirmCreate.textContent =
-            "Generate Invoice";
-
+        el.sourceList.innerHTML = `
+        <div class="table-empty">
+            Loading eligible transactions...
+        </div>
+    `;
 
         el.createModal.hidden = false;
 
+        try {
+            await ensureSourceTransactionsLoaded();
 
-        renderSourceList();
+            renderSourceList();
+
+        } catch (error) {
+            el.sourceList.innerHTML = `
+            <div class="table-empty">
+                Unable to load eligible transactions.
+            </div>
+        `;
+
+            showCreateMessage(error.message);
+        }
     }
 
 

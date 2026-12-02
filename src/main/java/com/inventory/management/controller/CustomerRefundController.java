@@ -48,4 +48,11 @@ public class CustomerRefundController {
 
         return ResponseEntity.ok(refunds);
     }
+
+    @GetMapping
+    public ResponseEntity<List<CustomerRefundResponse>> getAllRefunds() {
+        return ResponseEntity.ok(
+                customerRefundService.getAllRefunds()
+        );
+    }
 }

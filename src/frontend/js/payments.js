@@ -2,6 +2,9 @@
 "use strict";
 
 (() => {
+    let salesInvoicesLoaded = false;
+    let purchaseInvoicesLoaded = false;
+
     const PAGE_SIZE = 10;
 
     const API = {
@@ -309,31 +312,9 @@
     }
 
     async function loadAll() {
-        const requests = [
-            apiRequest(API.payments)
-        ];
+        const result = await apiRequest(API.payments);
 
-        if (canViewSales) {
-            requests.push(apiRequest(API.salesInvoices));
-        }
-
-        if (canViewPurchase) {
-            requests.push(apiRequest(API.purchaseInvoices));
-        }
-
-        const results = await Promise.all(requests);
-
-        payments = normalizeArray(results[0]);
-
-        let index = 1;
-
-        salesInvoices = canViewSales
-            ? normalizeArray(results[index++])
-            : [];
-
-        purchaseInvoices = canViewPurchase
-            ? normalizeArray(results[index])
-            : [];
+        payments = normalizeArray(result);
 
         if (isSales) {
             payments = payments.filter(
@@ -348,6 +329,44 @@
                     payment.paymentType === "SUPPLIER_PAYMENT"
             );
         }
+    }
+
+    async function ensurePaymentInvoicesLoaded(type) {
+        if (type === "CUSTOMER_RECEIPT") {
+            if (!canViewSales) {
+                throw new Error(
+                    "You do not have permission to view sales invoices."
+                );
+            }
+
+            if (!salesInvoicesLoaded) {
+                const result = await apiRequest(API.salesInvoices);
+
+                salesInvoices = normalizeArray(result);
+                salesInvoicesLoaded = true;
+            }
+
+            return;
+        }
+
+        if (type === "SUPPLIER_PAYMENT") {
+            if (!canViewPurchase) {
+                throw new Error(
+                    "You do not have permission to view purchase invoices."
+                );
+            }
+
+            if (!purchaseInvoicesLoaded) {
+                const result = await apiRequest(API.purchaseInvoices);
+
+                purchaseInvoices = normalizeArray(result);
+                purchaseInvoicesLoaded = true;
+            }
+
+            return;
+        }
+
+        throw new Error("Invalid payment type.");
     }
 
     function bindEvents() {
@@ -739,11 +758,13 @@
             formatDateTime(payment.createdAt);
     }
 
-    function openPaymentModal() {
+    async function openPaymentModal() {
         clearFormMessage();
         clearMessage();
 
-        if (!isAdmin && !isSales && !isPurchase) return;
+        if (!isAdmin && !isSales && !isPurchase) {
+            return;
+        }
 
         el.paymentForm.reset();
         el.paymentDate.value = today();
@@ -759,9 +780,9 @@
         el.invoiceBalance.hidden = true;
         el.paymentAmount.removeAttribute("max");
 
-        loadInvoiceOptions();
-
         el.paymentModal.hidden = false;
+
+        await loadInvoiceOptions();
     }
 
     function closePaymentModal() {
@@ -787,38 +808,63 @@
         );
     }
 
-    function loadInvoiceOptions() {
-        const invoices = getAvailableInvoices();
-
+    async function loadInvoiceOptions() {
         const type = el.paymentType.value;
 
-        const partyLabel = type === "CUSTOMER_RECEIPT"
-            ? "Customer"
-            : "Supplier";
+        el.invoiceSelect.disabled = true;
 
         el.invoiceSelect.innerHTML = `
-            <option value="">Select an invoice</option>
-            ${invoices.map(invoice => {
-            const partyName = type === "CUSTOMER_RECEIPT"
-                ? invoice.customerName
-                : invoice.supplierName;
-
-            return `
-                    <option value="${safe(invoice.id)}">
-                        ${safe(invoice.invoiceNumber || "-")} -
-                        ${safe(partyName || "Unknown")} -
-                        Outstanding ${money(invoice.outstandingAmount)}
-                    </option>`;
-        }).join("")}
-        `;
-
-        $("invoice-hint").textContent = invoices.length > 0
-            ? `${invoices.length} invoice(s) with outstanding balance.`
-            : `No invoices with outstanding balance for this ${partyLabel.toLowerCase()}.`;
+        <option value="">Loading invoices...</option>
+    `;
 
         el.invoiceBalance.hidden = true;
         el.paymentAmount.value = "";
         el.paymentAmount.removeAttribute("max");
+
+        selectedInvoice = null;
+
+        try {
+            await ensurePaymentInvoicesLoaded(type);
+
+            const invoices = getAvailableInvoices();
+
+            const partyLabel = type === "CUSTOMER_RECEIPT"
+                ? "Customer"
+                : "Supplier";
+
+            el.invoiceSelect.innerHTML = `
+            <option value="">Select an invoice</option>
+
+            ${invoices.map(invoice => {
+                const partyName = type === "CUSTOMER_RECEIPT"
+                    ? invoice.customerName
+                    : invoice.supplierName;
+
+                return `
+                    <option value="${safe(invoice.id)}">
+                        ${safe(invoice.invoiceNumber || "-")} -
+                        ${safe(partyName || "Unknown")} -
+                        Outstanding ${money(invoice.outstandingAmount)}
+                    </option>
+                `;
+            }).join("")}
+        `;
+
+            $("invoice-hint").textContent =
+                invoices.length > 0
+                    ? `${invoices.length} invoice(s) with outstanding balance.`
+                    : `No invoices with outstanding balance for this ${partyLabel.toLowerCase()}.`;
+
+        } catch (error) {
+            el.invoiceSelect.innerHTML = `
+            <option value="">Unable to load invoices</option>
+        `;
+
+            showFormMessage(error.message);
+
+        } finally {
+            el.invoiceSelect.disabled = false;
+        }
     }
 
     function handleInvoiceSelection() {
@@ -917,8 +963,8 @@
         const type = el.paymentType.value;
 
         if (
-            (isSales && type !== "CUSTOMER_RECEIPT") ||
-            (isPurchase && type !== "SUPPLIER_PAYMENT")
+            (isSales && type !== "CUSTOMER_RECEIPT")
+            || (isPurchase && type !== "SUPPLIER_PAYMENT")
         ) {
             showFormMessage(
                 "You do not have permission to record this payment."
@@ -943,6 +989,7 @@
             : `${API.payments}/purchase-invoice/${selectedInvoice.id}`;
 
         isSubmitting = true;
+
         el.submitButton.disabled = true;
         el.submitButton.textContent = "Saving...";
 
@@ -955,6 +1002,15 @@
                 },
                 body: JSON.stringify(request)
             });
+
+            // Invalidate the affected invoice cache.
+            if (type === "CUSTOMER_RECEIPT") {
+                salesInvoices = [];
+                salesInvoicesLoaded = false;
+            } else {
+                purchaseInvoices = [];
+                purchaseInvoicesLoaded = false;
+            }
 
             el.paymentModal.hidden = true;
 
