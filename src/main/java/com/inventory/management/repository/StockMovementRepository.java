@@ -17,14 +17,6 @@ public interface StockMovementRepository
             Long productId
     );
 
-    /**
-     * Lock one stock movement for cancellation.
-     *
-     * Native SQL avoids Hibernate generating:
-     * FOR UPDATE OF sm1_0
-     *
-     * This is compatible with TiDB 8.5.3.
-     */
     @Query(
             value = """
             SELECT *

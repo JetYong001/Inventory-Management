@@ -398,20 +398,30 @@ public class SecurityConfig {
         return http.build();
     }
 
+
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
 
-        configuration.setAllowedOrigins(
-                List.of("https://smartstock.hostless.site")
-        );
+        configuration.setAllowedOrigins(List.of(
+                "https://smartstock.hostless.site",
+                "http://localhost:8080",
+                "http://127.0.0.1:8080"
+        ));
 
-        configuration.setAllowedMethods(
-                List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
-        );
+        configuration.setAllowedMethods(List.of(
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE",
+                "OPTIONS"
+        ));
 
         configuration.setAllowedHeaders(List.of("*"));
+
         configuration.setAllowCredentials(false);
+
         configuration.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source =
@@ -421,4 +431,5 @@ public class SecurityConfig {
 
         return source;
     }
+
 }
