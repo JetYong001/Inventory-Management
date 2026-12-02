@@ -1,4 +1,3 @@
-
 package com.inventory.management.dto.response;
 
 import com.inventory.management.enums.StockMovementType;
@@ -11,13 +10,21 @@ public class StockMovementResponse {
     private Long productId;
     private String productCode;
     private String productName;
+
     private StockMovementType movementType;
+
     private Integer quantityChange;
     private Integer quantityBefore;
     private Integer quantityAfter;
+
     private String remarks;
     private String referenceNumber;
+
     private LocalDateTime createdAt;
+
+    private boolean cancelled;
+    private boolean canCancel;
+    private LocalDateTime cancelledAt;
 
     public StockMovementResponse() {
     }
@@ -108,5 +115,29 @@ public class StockMovementResponse {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public boolean getCancelled() {
+        return cancelled;
+    }
+
+    public void setCancelled(boolean cancelled) {
+        this.cancelled = cancelled;
+    }
+
+    public boolean getCanCancel() {
+        return canCancel;
+    }
+
+    public void setCanCancel(boolean canCancel) {
+        this.canCancel = canCancel;
+    }
+
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public void setCancelledAt(LocalDateTime cancelledAt) {
+        this.cancelledAt = cancelledAt;
     }
 }

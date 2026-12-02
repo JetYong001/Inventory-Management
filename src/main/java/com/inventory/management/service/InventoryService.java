@@ -1,4 +1,3 @@
-
 package com.inventory.management.service;
 
 import com.inventory.management.dto.request.StockAdjustmentRequest;
@@ -21,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -172,6 +172,94 @@ public class InventoryService {
                 "Adjustment type must be IN or OUT");
     }
 
+    // CANCEL STOCK ADJUSTMENT
+    //
+    // Do not delete the original movement.
+    // Create an opposite stock movement instead.
+    // The original movement is marked as cancelled.
+    //
+    // Only manual adjustments can be cancelled here.
+
+    public StockMovementResponse cancelStockMovement(
+            Long movementId) {
+
+        if (movementId == null || movementId <= 0) {
+            throw new IllegalArgumentException(
+                    "Invalid stock movement ID");
+        }
+
+        // Lock the original movement to prevent double cancellation.
+        StockMovement original = stockMovementRepository
+                .findByIdForUpdate(movementId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Stock movement not found: " + movementId));
+
+        // Prevent duplicate cancellation.
+        if (original.getCancelled()) {
+            throw new IllegalArgumentException(
+                    "This stock movement has already been cancelled");
+        }
+
+        StockMovementType originalType = original.getMovementType();
+
+        // Only manual stock adjustments can be cancelled here.
+        boolean isManualAdjustment =
+                (originalType == StockMovementType.ADJUSTMENT_IN
+                        || originalType == StockMovementType.ADJUSTMENT_OUT)
+                        && original.getReferenceNumber() == null;
+
+        if (!isManualAdjustment) {
+            throw new IllegalArgumentException(
+                    "Only manual stock adjustments can be cancelled from Stock History. "
+                            + "Cancel purchases, sales and returns from their respective modules.");
+        }
+
+        Integer originalChange = original.getQuantityChange();
+
+        if (originalChange == null || originalChange == 0) {
+            throw new IllegalArgumentException(
+                    "Invalid stock movement quantity");
+        }
+
+        int reversalQuantity;
+
+        try {
+            reversalQuantity = Math.negateExact(originalChange);
+        } catch (ArithmeticException exception) {
+            throw new IllegalArgumentException(
+                    "Stock movement quantity is invalid");
+        }
+
+        // Lock the product before updating its stock quantity.
+        Product product = getProductForUpdate(
+                original.getProduct().getId()
+        );
+
+        StockMovementType reversalType =
+                reversalQuantity > 0
+                        ? StockMovementType.ADJUSTMENT_IN
+                        : StockMovementType.ADJUSTMENT_OUT;
+
+        // Create the opposite stock movement.
+        // If stock would become negative, changeStock rejects the operation.
+        changeStock(
+                product,
+                reversalQuantity,
+                reversalType,
+                "CANCEL-" + movementId,
+                "Cancellation of stock adjustment #" + movementId
+        );
+
+        // Mark the original movement as cancelled.
+        original.setCancelled(true);
+        original.setCancelledAt(LocalDateTime.now());
+
+        StockMovement cancelledMovement =
+                stockMovementRepository.save(original);
+
+        return convertToStockMovementResponse(cancelledMovement);
+    }
+
     // CHANGE STOCK
 
     private StockMovementResponse changeStock(
@@ -268,8 +356,6 @@ public class InventoryService {
 
     // LOW STOCK PRODUCTS
 
-    // LOW STOCK PRODUCTS
-
     @Transactional(readOnly = true)
     public List<StockBalanceResponse> getLowStockProducts() {
 
@@ -312,7 +398,6 @@ public class InventoryService {
 
     // INVENTORY SUMMARY
 
-
     @Transactional(readOnly = true)
     public InventorySummaryResponse getInventorySummary() {
 
@@ -332,7 +417,6 @@ public class InventoryService {
 
         return response;
     }
-
 
     // CONVERT STOCK BALANCE RESPONSE
 
@@ -389,17 +473,33 @@ public class InventoryService {
 
         response.setId(movement.getId());
         response.setProductId(movement.getProduct().getId());
+
         response.setProductCode(
                 movement.getProduct().getProductCode());
+
         response.setProductName(
                 movement.getProduct().getProductName());
+
         response.setMovementType(movement.getMovementType());
         response.setQuantityChange(movement.getQuantityChange());
         response.setQuantityBefore(movement.getQuantityBefore());
         response.setQuantityAfter(movement.getQuantityAfter());
+
         response.setRemarks(movement.getRemarks());
         response.setReferenceNumber(movement.getReferenceNumber());
         response.setCreatedAt(movement.getCreatedAt());
+
+        response.setCancelled(movement.getCancelled());
+        response.setCancelledAt(movement.getCancelledAt());
+
+        boolean isManualAdjustment =
+                (movement.getMovementType() == StockMovementType.ADJUSTMENT_IN
+                        || movement.getMovementType() == StockMovementType.ADJUSTMENT_OUT)
+                        && movement.getReferenceNumber() == null;
+
+        response.setCanCancel(
+                isManualAdjustment && !movement.getCancelled()
+        );
 
         return response;
     }

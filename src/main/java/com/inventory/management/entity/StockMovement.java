@@ -1,4 +1,3 @@
-
 package com.inventory.management.entity;
 
 import com.inventory.management.enums.StockMovementType;
@@ -40,12 +39,18 @@ public class StockMovement {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    @Column(nullable = false)
+    private boolean cancelled = false;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    public StockMovement() {
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
-    }
-
-    public StockMovement() {
     }
 
     public Long getId() {
@@ -114,5 +119,21 @@ public class StockMovement {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public boolean getCancelled() {
+        return cancelled;
+    }
+
+    public void setCancelled(boolean cancelled) {
+        this.cancelled = cancelled;
+    }
+
+    public LocalDateTime getCancelledAt() {
+        return cancelledAt;
+    }
+
+    public void setCancelledAt(LocalDateTime cancelledAt) {
+        this.cancelledAt = cancelledAt;
     }
 }

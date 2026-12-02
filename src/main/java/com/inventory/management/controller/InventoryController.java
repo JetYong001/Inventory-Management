@@ -1,4 +1,3 @@
-
 package com.inventory.management.controller;
 
 import com.inventory.management.dto.request.StockAdjustmentRequest;
@@ -7,8 +6,6 @@ import com.inventory.management.dto.request.OpeningStockRequest;
 import com.inventory.management.dto.response.InventorySummaryResponse;
 import com.inventory.management.dto.response.StockBalanceResponse;
 import com.inventory.management.dto.response.StockMovementResponse;
-
-import com.inventory.management.entity.Product;
 
 import com.inventory.management.service.InventoryService;
 
@@ -52,7 +49,19 @@ public class InventoryController {
             @Valid @RequestBody StockAdjustmentRequest request) {
 
         return ResponseEntity.ok(
-                inventoryService.adjustStock(request));
+                inventoryService.adjustStock(request)
+        );
+    }
+
+    // CANCEL STOCK MOVEMENT
+
+    @PostMapping("/history/{movementId}/cancel")
+    public ResponseEntity<StockMovementResponse> cancelStockMovement(
+            @PathVariable Long movementId) {
+
+        return ResponseEntity.ok(
+                inventoryService.cancelStockMovement(movementId)
+        );
     }
 
     // STOCK HISTORY
@@ -62,7 +71,8 @@ public class InventoryController {
             @PathVariable Long productId) {
 
         return ResponseEntity.ok(
-                inventoryService.getProductStockHistory(productId));
+                inventoryService.getProductStockHistory(productId)
+        );
     }
 
     // LOW STOCK
@@ -71,7 +81,8 @@ public class InventoryController {
     public ResponseEntity<List<StockBalanceResponse>> getLowStockProducts() {
 
         return ResponseEntity.ok(
-                inventoryService.getLowStockProducts());
+                inventoryService.getLowStockProducts()
+        );
     }
 
     // ALL STOCK BALANCE
@@ -80,7 +91,8 @@ public class InventoryController {
     public ResponseEntity<List<StockBalanceResponse>> getAllStockBalances() {
 
         return ResponseEntity.ok(
-                inventoryService.getAllStockBalances());
+                inventoryService.getAllStockBalances()
+        );
     }
 
     // STOCK BALANCE BY PRODUCT ID
@@ -90,7 +102,8 @@ public class InventoryController {
             @PathVariable Long productId) {
 
         return ResponseEntity.ok(
-                inventoryService.getStockBalanceByProductId(productId));
+                inventoryService.getStockBalanceByProductId(productId)
+        );
     }
 
     // INVENTORY SUMMARY
@@ -99,6 +112,7 @@ public class InventoryController {
     public ResponseEntity<InventorySummaryResponse> getInventorySummary() {
 
         return ResponseEntity.ok(
-                inventoryService.getInventorySummary());
+                inventoryService.getInventorySummary()
+        );
     }
 }
