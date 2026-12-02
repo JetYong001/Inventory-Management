@@ -254,10 +254,19 @@ public class SecurityConfig {
                         .requestMatchers("/api/suppliers/**")
                         .access(roleAccess(ADMIN, PURCHASE))
 
-                        // Inventory: all roles can read.
-                        // ADMIN and WAREHOUSE can modify stock.
-                        .requestMatchers(HttpMethod.GET, "/api/inventory", "/api/inventory/**")
-                        .access(roleAccess(ALL_ROLES))
+                                // Cancel Stock Movement: any authenticated user
+                                .requestMatchers(
+                                        HttpMethod.POST,
+                                        "/api/inventory/history/*/cancel"
+                                ).authenticated()
+
+                                // Inventory: all roles can read
+                                .requestMatchers(HttpMethod.GET, "/api/inventory", "/api/inventory/**")
+                                .access(roleAccess(ALL_ROLES))
+
+                                // ADMIN and WAREHOUSE can modify other stock operations
+                                .requestMatchers("/api/inventory/**")
+                                .access(roleAccess(ADMIN, WAREHOUSE))
 
                         .requestMatchers("/api/inventory/**")
                         .access(roleAccess(ADMIN, WAREHOUSE))
