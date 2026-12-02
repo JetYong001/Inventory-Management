@@ -1,36 +1,56 @@
+
 "use strict";
 
-const CACHE_NAME = "smartstock-frontend-v8";
+const CACHE_NAME = "smartstock-frontend-v9";
+
+
+/* ========================================
+   INSTALL
+======================================== */
 
 self.addEventListener("install", event => {
-    event.waitUntil(self.skipWaiting());
+
+    event.waitUntil(
+        self.skipWaiting()
+    );
+
 });
 
+
+/* ========================================
+   ACTIVATE
+======================================== */
 
 self.addEventListener("activate", event => {
 
     event.waitUntil((async () => {
 
-        const keys = await caches.keys();
+        const cacheNames = await caches.keys();
 
         await Promise.all(
-            keys.map(key => {
+            cacheNames.map(cacheName => {
 
                 if (
-                    key.startsWith("smartstock-frontend-") &&
-                    key !== CACHE_NAME
+                    cacheName.startsWith("smartstock-frontend-") &&
+                    cacheName !== CACHE_NAME
                 ) {
-                    return caches.delete(key);
+                    return caches.delete(cacheName);
                 }
 
+                return Promise.resolve();
             })
         );
 
         await self.clients.claim();
 
     })());
+
 });
 
+
+/* ========================================
+   REQUEST FILTER
+======================================== */
 
 function isExcluded(url) {
 
@@ -39,6 +59,14 @@ function isExcluded(url) {
         url.pathname.startsWith("/actuator/") ||
         url.pathname === "/service-worker.js"
     );
+
+}
+
+
+function isAuthScript(url) {
+
+    return url.pathname === "/js/auth.js";
+
 }
 
 
@@ -58,128 +86,168 @@ function isCacheableFrontend(request, url) {
         url.pathname.startsWith("/images/") ||
         url.pathname.startsWith("/assets/")
     );
+
 }
 
 
-function createCacheKey(url) {
+/* ========================================
+   CACHE RESPONSE
+======================================== */
 
-    return new Request(
-        url.origin + url.pathname + url.search
-    );
-}
-
-
-async function updateCache(request, cacheKey) {
-
-    const response = await fetch(request);
+async function saveToCache(cache, cacheKey, response) {
 
     if (!response.ok || response.type !== "basic") {
-        return response;
+        return;
     }
 
     const cacheControl =
         response.headers.get("Cache-Control") || "";
 
-    if (/no-store/i.test(cacheControl)) {
-        return response;
+    if (
+        /no-store|private/i.test(cacheControl)
+    ) {
+        return;
     }
 
-    if (response.redirected) {
+    try {
+        await cache.put(
+            cacheKey,
+            response.clone()
+        );
 
-        const finalUrl = new URL(response.url);
-
-        if (finalUrl.pathname.endsWith("/login.html")) {
-            return response;
-        }
+    } catch (error) {
+        console.warn(
+            "SmartStock cache update failed:",
+            error
+        );
     }
+
+}
+
+
+/* ========================================
+   NETWORK FIRST
+======================================== */
+
+async function networkFirst(request, cacheKey) {
 
     const cache = await caches.open(CACHE_NAME);
 
-    await cache.put(
-        cacheKey,
-        response.clone()
-    );
+    try {
 
-    return response;
+        const freshRequest = new Request(
+            request,
+            {
+                cache: "no-cache"
+            }
+        );
+
+        const response = await fetch(freshRequest);
+
+        await saveToCache(
+            cache,
+            cacheKey,
+            response
+        );
+
+        return response;
+
+    } catch (error) {
+
+        const cachedResponse = await cache.match(cacheKey);
+
+        if (cachedResponse) {
+            return cachedResponse;
+        }
+
+        if (
+            request.mode === "navigate" ||
+            request.destination === "document"
+        ) {
+
+            return new Response(
+                "SmartStock is currently unavailable. Please check your connection and retry.",
+                {
+                    status: 503,
+                    headers: {
+                        "Content-Type": "text/plain; charset=utf-8",
+                        "Cache-Control": "no-store"
+                    }
+                }
+            );
+        }
+
+        return new Response("", {
+            status: 504
+        });
+
+    }
+
 }
 
+
+/* ========================================
+   FETCH
+======================================== */
 
 self.addEventListener("fetch", event => {
 
     const request = event.request;
 
-    if (request.method !== "GET") return;
+    // Never intercept POST, PUT, PATCH or DELETE.
+    if (request.method !== "GET") {
+        return;
+    }
 
     const url = new URL(request.url);
 
-    if (url.origin !== self.location.origin) return;
+    // Only handle same-origin frontend requests.
+    if (url.origin !== self.location.origin) {
+        return;
+    }
 
-    if (isExcluded(url)) return;
+    /* ========================================
+       AUTH SCRIPT: ALWAYS NETWORK
+    ======================================== */
 
-    if (!isCacheableFrontend(request, url)) return;
+    if (isAuthScript(url)) {
 
+        event.respondWith(
+            fetch(
+                new Request(request, {
+                    cache: "no-store"
+                })
+            )
+        );
 
-    const cacheKey = createCacheKey(url);
+        return;
+    }
 
-    const updatePromise = updateCache(
-        request,
-        cacheKey
+    /* ========================================
+       API AND SERVICE WORKER EXCLUSION
+    ======================================== */
+
+    if (isExcluded(url)) {
+        return;
+    }
+
+    if (!isCacheableFrontend(request, url)) {
+        return;
+    }
+
+    /* ========================================
+       NETWORK FIRST FOR FRONTEND ASSETS
+    ======================================== */
+
+    const cacheKey = new Request(
+        url.origin + url.pathname + url.search
     );
-
-
-    event.waitUntil(
-        updatePromise.catch(error => {
-
-            console.debug(
-                "SmartStock cache refresh failed:",
-                error
-            );
-
-        })
-    );
-
 
     event.respondWith(
-        (async () => {
-
-            const cache = await caches.open(CACHE_NAME);
-
-            const cached = await cache.match(cacheKey);
-
-            if (cached) {
-                return cached;
-            }
-
-
-            try {
-
-                return await updatePromise;
-
-            } catch (error) {
-
-                if (
-                    request.mode === "navigate" ||
-                    request.destination === "document"
-                ) {
-
-                    return new Response(
-                        "SmartStock is currently unavailable. Please retry.",
-                        {
-                            status: 503,
-                            headers: {
-                                "Content-Type": "text/plain; charset=utf-8",
-                                "Cache-Control": "no-store"
-                            }
-                        }
-                    );
-                }
-
-
-                return new Response("", {
-                    status: 504
-                });
-            }
-
-        })()
+        networkFirst(
+            request,
+            cacheKey
+        )
     );
+
 });

@@ -2,7 +2,9 @@
 "use strict";
 
 (() => {
-    if (window.__SMARTSTOCK_AUTH_STARTED__) return;
+    if (window.__SMARTSTOCK_AUTH_STARTED__) {
+        return;
+    }
 
     window.__SMARTSTOCK_AUTH_STARTED__ = true;
 
@@ -11,9 +13,16 @@
 
     const originalFetch = window.fetch.bind(window);
 
+    /* ========================================
+       TOKEN MANAGEMENT
+    ======================================== */
+
     function getToken() {
-        return localStorage.getItem("accessToken")
-            || sessionStorage.getItem("accessToken");
+        return (
+            localStorage.getItem("accessToken") ||
+            sessionStorage.getItem("accessToken") ||
+            null
+        );
     }
 
     function clearAuth() {
@@ -24,6 +33,8 @@
     }
 
     function handleUnauthorized() {
+        clearAuth();
+
         if (window.top !== window) {
             window.parent.postMessage(
                 { type: "smartstock:unauthorized" },
@@ -32,12 +43,14 @@
             return;
         }
 
-        clearAuth();
-
         if (!window.location.pathname.endsWith("/login.html")) {
             window.location.replace("/login.html");
         }
     }
+
+    /* ========================================
+       PUBLIC AUTH ENDPOINTS
+    ======================================== */
 
     function isPublicAuthEndpoint(pathname) {
         return [
@@ -47,19 +60,24 @@
         ].includes(pathname);
     }
 
-    window.fetch = async function(input, init = {}) {
-        const request = input instanceof Request ? input : null;
+    /* ========================================
+       BACKEND URL
+    ======================================== */
 
-        const originalUrl = request
-            ? request.url
-            : String(input);
+    function resolveBackendUrl(input) {
+        const originalUrl =
+            input instanceof Request
+                ? input.url
+                : input instanceof URL
+                    ? input.href
+                    : String(input);
 
         let url;
 
         try {
             url = new URL(originalUrl, window.location.origin);
         } catch {
-            return originalFetch(input, init);
+            return null;
         }
 
         const isFrontendApi =
@@ -71,45 +89,117 @@
             url.pathname.startsWith("/api/");
 
         if (!isFrontendApi && !isBackendApi) {
+            return null;
+        }
+
+        if (isFrontendApi) {
+            return new URL(
+                url.pathname + url.search,
+                BACKEND_BASE_URL
+            );
+        }
+
+        return url;
+    }
+
+    /* ========================================
+       FETCH INTERCEPTOR
+    ======================================== */
+
+    window.fetch = async function(input, init = {}) {
+        const backendUrl = resolveBackendUrl(input);
+
+        // Leave normal frontend requests unchanged.
+        if (!backendUrl) {
             return originalFetch(input, init);
         }
 
-        const targetUrl = isFrontendApi
-            ? new URL(url.pathname + url.search, BACKEND_BASE_URL)
-            : url;
+        const request = input instanceof Request
+            ? input
+            : null;
 
-        const isPublicEndpoint =
-            isPublicAuthEndpoint(targetUrl.pathname);
+        let outgoingRequest;
+
+        try {
+            if (request) {
+                outgoingRequest = new Request(
+                    backendUrl.href,
+                    request
+                );
+
+                if (Object.keys(init || {}).length > 0) {
+                    outgoingRequest = new Request(
+                        outgoingRequest,
+                        init
+                    );
+                }
+            } else {
+                outgoingRequest = new Request(
+                    backendUrl.href,
+                    init || {}
+                );
+            }
+
+        } catch (error) {
+            console.error(
+                "SmartStock request preparation failed:",
+                error
+            );
+
+            throw error;
+        }
+
+        /* ========================================
+           AUTHORIZATION HEADER
+        ======================================== */
 
         const headers = new Headers(
-            request ? request.headers : undefined
+            outgoingRequest.headers
         );
 
-        new Headers(init.headers || {}).forEach((value, key) => {
-            headers.set(key, value);
-        });
+        const isPublicEndpoint =
+            isPublicAuthEndpoint(backendUrl.pathname);
 
-        // Public authentication endpoints must not receive an old JWT.
         if (isPublicEndpoint) {
+            // Public endpoints NEVER receive an old JWT.
             headers.delete("Authorization");
+
         } else {
             const token = getToken();
 
-            if (token && !headers.has("Authorization")) {
-                headers.set("Authorization", `Bearer ${token}`);
+            if (token) {
+                // Always override any previous Authorization header.
+                headers.set(
+                    "Authorization",
+                    `Bearer ${token}`
+                );
+
+            } else {
+                headers.delete("Authorization");
             }
         }
 
-        const fetchInput = request
-            ? new Request(targetUrl.href, request)
-            : targetUrl.href;
+        /* ========================================
+           FINAL REQUEST
+        ======================================== */
 
-        const response = await originalFetch(fetchInput, {
-            ...init,
-            headers
-        });
+        const authenticatedRequest = new Request(
+            outgoingRequest,
+            {
+                headers,
+                mode: "cors",
+                credentials: "omit"
+            }
+        );
 
-        // Only protected API requests trigger automatic logout.
+        const response = await originalFetch(
+            authenticatedRequest
+        );
+
+        /* ========================================
+           HANDLE EXPIRED LOGIN
+        ======================================== */
+
         if (
             response.status === 401 &&
             !isPublicEndpoint
@@ -117,6 +207,52 @@
             handleUnauthorized();
         }
 
+        // A 403 is a permission error, not an automatic logout.
         return response;
     };
+
+    /* ========================================
+       DEBUG HELPERS
+    ======================================== */
+
+    window.SmartStockAuth = Object.freeze({
+
+        isAuthenticated() {
+            return Boolean(getToken());
+        },
+
+        getBackendOrigin() {
+            return BACKEND_ORIGIN;
+        },
+
+        getTokenRole() {
+            const token = getToken();
+
+            if (!token) {
+                return null;
+            }
+
+            try {
+                const payload = JSON.parse(
+                    atob(
+                        token.split(".")[1]
+                            .replace(/-/g, "+")
+                            .replace(/_/g, "/")
+                            .padEnd(
+                                Math.ceil(
+                                    token.split(".")[1].length / 4
+                                ) * 4,
+                                "="
+                            )
+                    )
+                );
+
+                return payload.roles || [];
+
+            } catch {
+                return null;
+            }
+        }
+    });
+
 })();

@@ -10,10 +10,6 @@ document.addEventListener("DOMContentLoaded", () => {
         activeUsers: document.getElementById("active-users"),
         inactiveUsers: document.getElementById("inactive-users"),
 
-        currentUserName: document.getElementById("current-user-name"),
-        currentUserRole: document.getElementById("current-user-role"),
-        currentUserAvatar: document.getElementById("current-user-avatar"),
-
         pageMessage: document.getElementById("page-message"),
 
         search: document.getElementById("search-users"),
@@ -75,21 +71,15 @@ document.addEventListener("DOMContentLoaded", () => {
     initialize();
 
 
+
     function initialize() {
 
-        elements.currentUserName.textContent =
-            loggedInUser.fullName || "Administrator";
-
-        elements.currentUserRole.textContent =
-            loggedInUser.role || "ADMIN";
-
-        elements.currentUserAvatar.textContent =
-            getInitial(loggedInUser.fullName);
-
+        // Add user
         elements.addButton.addEventListener("click", () => {
             openUserModal();
         });
 
+        // Modal controls
         elements.closeModal.addEventListener("click", closeUserModal);
         elements.cancelModal.addEventListener("click", closeUserModal);
 
@@ -99,8 +89,10 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
 
+        // Form
         elements.form.addEventListener("submit", saveUser);
 
+        // Search
         elements.search.addEventListener("input", () => {
             clearTimeout(searchTimer);
 
@@ -110,11 +102,13 @@ document.addEventListener("DOMContentLoaded", () => {
             }, 350);
         });
 
+        // Status filter
         elements.statusFilter.addEventListener("change", () => {
             currentPage = 0;
             loadUsers();
         });
 
+        // Previous page
         elements.previousPage.addEventListener("click", () => {
             if (currentPage > 0) {
                 currentPage--;
@@ -122,6 +116,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
 
+        // Next page
         elements.nextPage.addEventListener("click", () => {
             if (currentPage < totalPages - 1) {
                 currentPage++;
@@ -129,17 +124,21 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         });
 
+        // Escape key
         document.addEventListener("keydown", event => {
             if (event.key === "Escape" && !elements.modal.hidden) {
                 closeUserModal();
             }
         });
 
+        // Table actions
         elements.tableBody.addEventListener("click", handleTableAction);
 
+        // Initial data loading
         loadDashboardSummary();
         loadUsers();
     }
+
 
 
     /* ========================================
