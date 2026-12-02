@@ -1,13 +1,41 @@
 
-const API_BASE_URL = "";
+"use strict";
+
+const API_BASE_URL =   window.location.hostname === "localhost" ||
+window.location.hostname === "127.0.0.1"
+    ? window.location.origin
+    : "https://smartstock.hostless.app";
 
 async function apiRequest(endpoint, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const url = endpoint.startsWith("http")
+      ? endpoint
+      : `${API_BASE_URL}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
+
+  const token =
+      localStorage.getItem("accessToken") ||
+      sessionStorage.getItem("accessToken");
+
+  const headers = new Headers(options.headers || {});
+
+  headers.set("Accept", "application/json");
+
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  if (
+      options.body !== undefined &&
+      options.body !== null &&
+      !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(url, {
     ...options,
-    headers: {
-      Accept: "application/json",
-      ...(options.headers || {})
-    }
+    headers,
+    mode: "cors",
+    credentials: "omit"
   });
 
   const responseText = await response.text();
@@ -18,17 +46,20 @@ async function apiRequest(endpoint, options = {}) {
     try {
       data = JSON.parse(responseText);
     } catch {
-      throw new Error(`Invalid JSON response from ${endpoint}`);
+      data = responseText;
     }
   }
 
   if (!response.ok) {
     const message =
-        data?.message ||
-        data?.error ||
-        `Request failed: ${response.status}`;
+        typeof data === "object" && data !== null
+            ? data.message || data.error || data.detail
+            : data;
 
-    throw new Error(message);
+    throw new Error(
+        message ||
+        `API request failed: ${response.status} ${response.statusText}`
+    );
   }
 
   return data;
@@ -43,20 +74,21 @@ async function apiGet(endpoint) {
 async function apiPost(endpoint, body) {
   return apiRequest(endpoint, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body ?? {})
   });
 }
 
 async function apiPut(endpoint, body) {
   return apiRequest(endpoint, {
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body ?? {})
+  });
+}
+
+async function apiPatch(endpoint, body) {
+  return apiRequest(endpoint, {
+    method: "PATCH",
+    body: JSON.stringify(body ?? {})
   });
 }
 
@@ -64,6 +96,21 @@ async function apiDelete(endpoint) {
   return apiRequest(endpoint, {
     method: "DELETE"
   });
+}
+
+/**
+ * Dedicated stock movement cancellation request.
+ * Prevents accidental duplicate submissions from the API helper.
+ */
+async function apiCancelStockMovement(movementId) {
+  if (!Number.isInteger(Number(movementId)) || Number(movementId) <= 0) {
+    throw new Error("Invalid stock movement ID.");
+  }
+
+  return apiPost(
+      `/api/inventory/history/${Number(movementId)}/cancel`,
+      {}
+  );
 }
 
 function normalizeArray(data) {
@@ -126,7 +173,10 @@ function parseDate(value) {
 
   let date;
 
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+  if (
+      typeof value === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(value)
+  ) {
     const [year, month, day] = value.split("-").map(Number);
     date = new Date(year, month - 1, day);
   } else {

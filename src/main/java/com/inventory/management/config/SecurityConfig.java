@@ -350,7 +350,7 @@ public class SecurityConfig {
                         .access(roleAccess(ADMIN, PURCHASE))
 
                         .requestMatchers("/api/payments/**")
-                        .access(roleAccess(ADMIN))
+                        .access(roleAccess(ADMIN,SALES,PURCHASE))
 
                         // Outstanding: separate customer and supplier balances.
                         .requestMatchers(HttpMethod.GET, "/api/outstanding/customers")

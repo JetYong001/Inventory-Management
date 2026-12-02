@@ -8,7 +8,11 @@
 
     window.__SMARTSTOCK_AUTH_STARTED__ = true;
 
-    const BACKEND_BASE_URL = "https://smartstock.hostless.app";
+    const BACKEND_BASE_URL =
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1"
+            ? window.location.origin
+            : "https://smartstock.hostless.app";
     const BACKEND_ORIGIN = new URL(BACKEND_BASE_URL).origin;
 
     const originalFetch = window.fetch.bind(window);
@@ -49,7 +53,7 @@
     }
 
     /* ========================================
-       PUBLIC AUTH ENDPOINTS
+       PUBLIC ENDPOINTS
     ======================================== */
 
     function isPublicAuthEndpoint(pathname) {
@@ -61,16 +65,19 @@
     }
 
     /* ========================================
-       BACKEND URL
+       RESOLVE BACKEND URL
     ======================================== */
 
     function resolveBackendUrl(input) {
-        const originalUrl =
-            input instanceof Request
-                ? input.url
-                : input instanceof URL
-                    ? input.href
-                    : String(input);
+        let originalUrl;
+
+        if (input instanceof Request) {
+            originalUrl = input.url;
+        } else if (input instanceof URL) {
+            originalUrl = input.href;
+        } else {
+            originalUrl = String(input);
+        }
 
         let url;
 
@@ -109,37 +116,31 @@
     window.fetch = async function(input, init = {}) {
         const backendUrl = resolveBackendUrl(input);
 
-        // Leave normal frontend requests unchanged.
         if (!backendUrl) {
             return originalFetch(input, init);
         }
 
-        const request = input instanceof Request
-            ? input
-            : null;
+        const isPublicEndpoint =
+            isPublicAuthEndpoint(backendUrl.pathname);
 
-        let outgoingRequest;
+        let request;
 
         try {
-            if (request) {
-                outgoingRequest = new Request(
+            if (input instanceof Request) {
+                request = new Request(
                     backendUrl.href,
-                    request
+                    input
                 );
 
-                if (Object.keys(init || {}).length > 0) {
-                    outgoingRequest = new Request(
-                        outgoingRequest,
-                        init
-                    );
+                if (init && Object.keys(init).length > 0) {
+                    request = new Request(request, init);
                 }
             } else {
-                outgoingRequest = new Request(
+                request = new Request(
                     backendUrl.href,
                     init || {}
                 );
             }
-
         } catch (error) {
             console.error(
                 "SmartStock request preparation failed:",
@@ -150,41 +151,28 @@
         }
 
         /* ========================================
-           AUTHORIZATION HEADER
+           SET AUTHORIZATION HEADER
         ======================================== */
 
-        const headers = new Headers(
-            outgoingRequest.headers
-        );
-
-        const isPublicEndpoint =
-            isPublicAuthEndpoint(backendUrl.pathname);
+        const headers = new Headers(request.headers);
 
         if (isPublicEndpoint) {
-            // Public endpoints NEVER receive an old JWT.
             headers.delete("Authorization");
-
         } else {
             const token = getToken();
 
             if (token) {
-                // Always override any previous Authorization header.
                 headers.set(
                     "Authorization",
                     `Bearer ${token}`
                 );
-
             } else {
                 headers.delete("Authorization");
             }
         }
 
-        /* ========================================
-           FINAL REQUEST
-        ======================================== */
-
         const authenticatedRequest = new Request(
-            outgoingRequest,
+            request,
             {
                 headers,
                 mode: "cors",
@@ -192,12 +180,16 @@
             }
         );
 
+        /* ========================================
+           SEND REQUEST
+        ======================================== */
+
         const response = await originalFetch(
             authenticatedRequest
         );
 
         /* ========================================
-           HANDLE EXPIRED LOGIN
+           HANDLE UNAUTHORIZED
         ======================================== */
 
         if (
@@ -207,18 +199,29 @@
             handleUnauthorized();
         }
 
-        // A 403 is a permission error, not an automatic logout.
+        if (response.status === 403) {
+            console.error(
+                "SmartStock permission denied:",
+                authenticatedRequest.method,
+                backendUrl.pathname
+            );
+        }
+
         return response;
     };
 
     /* ========================================
-       DEBUG HELPERS
+       GLOBAL AUTH HELPER
     ======================================== */
 
     window.SmartStockAuth = Object.freeze({
 
         isAuthenticated() {
             return Boolean(getToken());
+        },
+
+        getToken() {
+            return getToken();
         },
 
         getBackendOrigin() {
@@ -229,30 +232,42 @@
             const token = getToken();
 
             if (!token) {
-                return null;
+                return [];
             }
 
             try {
-                const payload = JSON.parse(
-                    atob(
-                        token.split(".")[1]
-                            .replace(/-/g, "+")
-                            .replace(/_/g, "/")
-                            .padEnd(
-                                Math.ceil(
-                                    token.split(".")[1].length / 4
-                                ) * 4,
-                                "="
-                            )
-                    )
+                const payloadPart = token.split(".")[1];
+
+                const decoded = atob(
+                    payloadPart
+                        .replace(/-/g, "+")
+                        .replace(/_/g, "/")
+                        .padEnd(
+                            Math.ceil(payloadPart.length / 4) * 4,
+                            "="
+                        )
                 );
+
+                const payload = JSON.parse(decoded);
 
                 return payload.roles || [];
 
-            } catch {
-                return null;
+            } catch (error) {
+                console.error(
+                    "Unable to read JWT roles:",
+                    error
+                );
+
+                return [];
             }
+        },
+
+        logout() {
+            clearAuth();
+            window.location.replace("/login.html");
         }
     });
+
+    console.info("SmartStock authentication initialized.");
 
 })();

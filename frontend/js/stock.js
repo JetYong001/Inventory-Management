@@ -902,10 +902,7 @@ async function cancelStockMovement(movementId, button) {
 
     try {
 
-        await apiPost(
-            `/api/inventory/history/${movementId}/cancel`,
-            {}
-        );
+        await apiCancelStockMovement(movementId);
 
         // Refresh inventory data.
         const refreshResults = await Promise.allSettled([
