@@ -10,27 +10,24 @@ const forgotError = document.getElementById("email-error");
 function showForgotMessage(message, success = false) {
   forgotMessage.textContent = message;
   forgotMessage.classList.add("show");
-
   forgotMessage.classList.toggle("success", success);
 }
 
 function clearForgotMessages() {
   forgotMessage.textContent = "";
   forgotMessage.classList.remove("show", "success");
-
   forgotError.textContent = "";
   forgotEmail.classList.remove("invalid");
 }
 
 forgotEmail.addEventListener("input", clearForgotMessages);
 
-forgotForm.addEventListener("submit", async event => {
-
+forgotForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   clearForgotMessages();
 
-  const email = forgotEmail.value.trim();
+  const email = forgotEmail.value.trim().toLowerCase();
 
   if (!email) {
     forgotError.textContent = "Email address is required.";
@@ -45,10 +42,9 @@ forgotForm.addEventListener("submit", async event => {
   }
 
   forgotButton.disabled = true;
-  forgotButton.textContent = "Sending...";
+  forgotButton.textContent = "Sending verification code...";
 
   try {
-
     const response = await fetch("/api/auth/forgot-password", {
       method: "POST",
       headers: {
@@ -65,30 +61,23 @@ forgotForm.addEventListener("submit", async event => {
           data?.detail ||
           data?.message ||
           data?.error ||
-          "Unable to process your request."
+          "Unable to send verification code."
       );
     }
 
-    showForgotMessage(
-        data?.message ||
-        "If an active account matches this email, a reset link will be sent.",
-        true
+    sessionStorage.setItem("smartstock_reset_email", email);
+
+    window.location.replace(
+        "/reset_password.html?email=" + encodeURIComponent(email)
     );
 
-    forgotForm.reset();
-
   } catch (error) {
-
     showForgotMessage(
         error.message || "Something went wrong. Please try again."
     );
 
-  } finally {
-
     forgotButton.disabled = false;
-
     forgotButton.innerHTML =
-        'Send reset link <span aria-hidden="true">→</span>';
-
+        'Send verification code <span aria-hidden="true">→</span>';
   }
 });

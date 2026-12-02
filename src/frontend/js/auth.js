@@ -3,10 +3,12 @@
 
 (() => {
     if (window.__SMARTSTOCK_AUTH_STARTED__) return;
+
     window.__SMARTSTOCK_AUTH_STARTED__ = true;
 
     const BACKEND_BASE_URL = "https://smartstock.hostless.app";
     const BACKEND_ORIGIN = new URL(BACKEND_BASE_URL).origin;
+
     const originalFetch = window.fetch.bind(window);
 
     function getToken() {
@@ -37,9 +39,20 @@
         }
     }
 
-    window.fetch = async function (input, init = {}) {
+    function isPublicAuthEndpoint(pathname) {
+        return [
+            "/api/auth/login",
+            "/api/auth/forgot-password",
+            "/api/auth/reset-password"
+        ].includes(pathname);
+    }
+
+    window.fetch = async function(input, init = {}) {
         const request = input instanceof Request ? input : null;
-        const originalUrl = request ? request.url : String(input);
+
+        const originalUrl = request
+            ? request.url
+            : String(input);
 
         let url;
 
@@ -61,13 +74,12 @@
             return originalFetch(input, init);
         }
 
-        // Redirect frontend API requests to the public backend.
         const targetUrl = isFrontendApi
             ? new URL(url.pathname + url.search, BACKEND_BASE_URL)
             : url;
 
-        const isLoginEndpoint =
-            targetUrl.pathname === "/api/auth/login";
+        const isPublicEndpoint =
+            isPublicAuthEndpoint(targetUrl.pathname);
 
         const headers = new Headers(
             request ? request.headers : undefined
@@ -77,8 +89,10 @@
             headers.set(key, value);
         });
 
-        // Attach JWT to protected API requests.
-        if (!isLoginEndpoint) {
+        // Public authentication endpoints must not receive an old JWT.
+        if (isPublicEndpoint) {
+            headers.delete("Authorization");
+        } else {
             const token = getToken();
 
             if (token && !headers.has("Authorization")) {
@@ -95,7 +109,11 @@
             headers
         });
 
-        if (response.status === 401 && !isLoginEndpoint) {
+        // Only protected API requests trigger automatic logout.
+        if (
+            response.status === 401 &&
+            !isPublicEndpoint
+        ) {
             handleUnauthorized();
         }
 
