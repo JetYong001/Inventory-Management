@@ -1,32 +1,39 @@
-
 "use strict";
 
-const CACHE_NAME = "smartstock-frontend-v7";
+const CACHE_NAME = "smartstock-frontend-v8";
 
 self.addEventListener("install", event => {
     event.waitUntil(self.skipWaiting());
 });
 
+
 self.addEventListener("activate", event => {
+
     event.waitUntil((async () => {
+
         const keys = await caches.keys();
 
         await Promise.all(
             keys.map(key => {
+
                 if (
                     key.startsWith("smartstock-frontend-") &&
                     key !== CACHE_NAME
                 ) {
                     return caches.delete(key);
                 }
+
             })
         );
 
         await self.clients.claim();
+
     })());
 });
 
+
 function isExcluded(url) {
+
     return (
         url.pathname.startsWith("/api/") ||
         url.pathname.startsWith("/actuator/") ||
@@ -34,7 +41,9 @@ function isExcluded(url) {
     );
 }
 
+
 function isCacheableFrontend(request, url) {
+
     if (
         request.mode === "navigate" ||
         request.destination === "document"
@@ -51,13 +60,17 @@ function isCacheableFrontend(request, url) {
     );
 }
 
+
 function createCacheKey(url) {
+
     return new Request(
         url.origin + url.pathname + url.search
     );
 }
 
+
 async function updateCache(request, cacheKey) {
+
     const response = await fetch(request);
 
     if (!response.ok || response.type !== "basic") {
@@ -72,6 +85,7 @@ async function updateCache(request, cacheKey) {
     }
 
     if (response.redirected) {
+
         const finalUrl = new URL(response.url);
 
         if (finalUrl.pathname.endsWith("/login.html")) {
@@ -81,12 +95,17 @@ async function updateCache(request, cacheKey) {
 
     const cache = await caches.open(CACHE_NAME);
 
-    await cache.put(cacheKey, response.clone());
+    await cache.put(
+        cacheKey,
+        response.clone()
+    );
 
     return response;
 }
 
+
 self.addEventListener("fetch", event => {
+
     const request = event.request;
 
     if (request.method !== "GET") return;
@@ -94,9 +113,11 @@ self.addEventListener("fetch", event => {
     const url = new URL(request.url);
 
     if (url.origin !== self.location.origin) return;
+
     if (isExcluded(url)) return;
 
     if (!isCacheableFrontend(request, url)) return;
+
 
     const cacheKey = createCacheKey(url);
 
@@ -105,17 +126,22 @@ self.addEventListener("fetch", event => {
         cacheKey
     );
 
+
     event.waitUntil(
         updatePromise.catch(error => {
+
             console.debug(
                 "SmartStock cache refresh failed:",
                 error
             );
+
         })
     );
 
+
     event.respondWith(
         (async () => {
+
             const cache = await caches.open(CACHE_NAME);
 
             const cached = await cache.match(cacheKey);
@@ -124,13 +150,18 @@ self.addEventListener("fetch", event => {
                 return cached;
             }
 
+
             try {
+
                 return await updatePromise;
+
             } catch (error) {
+
                 if (
                     request.mode === "navigate" ||
                     request.destination === "document"
                 ) {
+
                     return new Response(
                         "SmartStock is currently unavailable. Please retry.",
                         {
@@ -143,10 +174,12 @@ self.addEventListener("fetch", event => {
                     );
                 }
 
+
                 return new Response("", {
                     status: 504
                 });
             }
+
         })()
     );
 });

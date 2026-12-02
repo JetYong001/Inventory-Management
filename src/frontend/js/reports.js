@@ -452,6 +452,14 @@ function renderGeneratedReports(reports) {
                         </button>
 
                         <button
+                            class="generated-action"
+                            data-action="edit"
+                            data-id="${report.id}"
+                            data-name="${escapeHTML(report.reportName)}">
+                            Edit
+                        </button>
+
+                        <button
                             class="generated-action generated-action--delete"
                             data-action="delete"
                             data-id="${report.id}">
@@ -466,7 +474,7 @@ function renderGeneratedReports(reports) {
 }
 
 /* =====================================================
-   VIEW / DELETE GENERATED REPORT
+   VIEW / EDIT / DELETE GENERATED REPORT
 ===================================================== */
 
 async function handleGeneratedReportAction(event) {
@@ -481,12 +489,106 @@ async function handleGeneratedReportAction(event) {
 
     if (action === "view") {
         await viewGeneratedReport(id);
+        return;
+    }
+
+    if (action === "edit") {
+        await editGeneratedReport(
+            id,
+            button.dataset.name || ""
+        );
+        return;
     }
 
     if (action === "delete") {
         await deleteGeneratedReport(id);
     }
 }
+
+/* =====================================================
+   EDIT GENERATED REPORT NAME
+===================================================== */
+
+async function editGeneratedReport(id, currentName) {
+    const originalName = String(currentName || "").trim();
+
+    const enteredName = prompt(
+        "Enter a new report name:",
+        originalName
+    );
+
+    // User clicked Cancel
+    if (enteredName === null) {
+        return;
+    }
+
+    const reportName = enteredName.trim();
+
+    // Validate
+    if (!reportName) {
+        showStatus(
+            "Report name cannot be empty.",
+            "error"
+        );
+        return;
+    }
+
+    if (reportName.length > 150) {
+        showStatus(
+            "Report name must not exceed 150 characters.",
+            "error"
+        );
+        return;
+    }
+
+    // No changes
+    if (reportName === originalName) {
+        return;
+    }
+
+    try {
+        // Update backend
+        await requestJSON(
+            `/api/generated-reports/${encodeURIComponent(id)}/name`,
+            {
+                method: "PUT",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    reportName: reportName
+                })
+            }
+        );
+
+        // Update currently displayed report title
+        if (
+            String(reportState.generatedReportId) === String(id)
+        ) {
+            elements.reportTitle.textContent = reportName;
+        }
+
+        // Refresh generated reports table
+        await loadGeneratedReports();
+
+        showStatus(
+            "Report name updated successfully.",
+            "success"
+        );
+
+    } catch (error) {
+        console.error("Edit report name failed:", error);
+
+        showStatus(
+            error.message || "Unable to update report name.",
+            "error"
+        );
+    }
+}
+
+/* =====================================================
+   VIEW GENERATED REPORT
+===================================================== */
 
 async function viewGeneratedReport(id) {
     try {
@@ -551,6 +653,10 @@ async function viewGeneratedReport(id) {
         showStatus(error.message, "error");
     }
 }
+
+/* =====================================================
+   DELETE GENERATED REPORT
+===================================================== */
 
 async function deleteGeneratedReport(id) {
     if (!confirm("Are you sure you want to delete this generated report?")) {
