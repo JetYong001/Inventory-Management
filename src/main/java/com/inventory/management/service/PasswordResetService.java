@@ -17,7 +17,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,6 +50,7 @@ public class PasswordResetService {
             @Value("${app.password-reset.max-attempts:5}")
             int maxAttempts
     ) {
+
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.mailSender = mailSender;
@@ -61,13 +61,15 @@ public class PasswordResetService {
         this.maxAttempts = maxAttempts;
     }
 
-    // =====================================================
-    // REQUEST OTP
-    // =====================================================
+
+    /* ========================================
+       SEND OTP
+    ======================================== */
 
     public synchronized void sendOtp(String rawEmail) {
 
         String email = normalizeEmail(rawEmail);
+
         long now = System.currentTimeMillis();
 
         removeExpiredEntries(now);
@@ -77,7 +79,6 @@ public class PasswordResetService {
                 .filter(u -> Boolean.TRUE.equals(u.getActive()))
                 .orElse(null);
 
-        // Always return the same public response.
         // Do not reveal whether an account exists.
         if (user == null) {
             return;
@@ -85,7 +86,11 @@ public class PasswordResetService {
 
         OtpEntry existing = otpStorage.get(email);
 
-        if (existing != null && now < existing.resendAfter) {
+        // Respect resend cooldown.
+        if (
+                existing != null &&
+                        now < existing.resendAfter
+        ) {
             return;
         }
 
@@ -94,8 +99,11 @@ public class PasswordResetService {
                 RANDOM.nextInt(1_000_000)
         );
 
+        // Store the raw SHA-256 bytes, never the plaintext OTP.
+        byte[] otpHash = hashOtp(email, otp);
+
         OtpEntry entry = new OtpEntry(
-                hashOtp(email, otp),
+                otpHash,
                 now + otpExpiryMillis,
                 now + resendCooldownMillis
         );
@@ -103,8 +111,14 @@ public class PasswordResetService {
         otpStorage.put(email, entry);
 
         try {
-            sendEmail(user.getEmail(), otp);
+
+            sendEmail(
+                    user.getEmail(),
+                    otp
+            );
+
         } catch (Exception exception) {
+
             otpStorage.remove(email);
 
             throw new ResponseStatusException(
@@ -114,20 +128,24 @@ public class PasswordResetService {
         }
     }
 
-    // =====================================================
-    // VERIFY OTP AND RESET PASSWORD
-    // =====================================================
+
+    /* ========================================
+       VERIFY OTP AND RESET PASSWORD
+    ======================================== */
 
     @Transactional
     public synchronized void resetPassword(
             ResetPasswordRequest request
     ) {
 
-        String email = normalizeEmail(request.getEmail());
+        String email = normalizeEmail(
+                request.getEmail()
+        );
 
         if (!request.getNewPassword().equals(
                 request.getConfirmPassword()
         )) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "New password and confirmation do not match"
@@ -142,22 +160,43 @@ public class PasswordResetService {
             throw invalidOtp();
         }
 
+        // Expiration check.
         if (now > entry.expiresAt) {
+
             otpStorage.remove(email);
+
             throw invalidOtp();
         }
 
+        // Maximum verification attempts.
         if (entry.attempts >= maxAttempts) {
+
             otpStorage.remove(email);
+
             throw invalidOtp();
         }
 
-        String submittedHash = Arrays.toString(hashOtp(email, request.getOtp()));
+        /*
+         * IMPORTANT FIX:
+         *
+         * Both values must be byte arrays containing
+         * the original SHA-256 digest.
+         *
+         * Do not convert the digest into Arrays.toString().
+         */
 
-        if (!MessageDigest.isEqual(
+        byte[] submittedHash = hashOtp(
+                email,
+                request.getOtp()
+        );
+
+        boolean otpMatches = MessageDigest.isEqual(
                 entry.otpHash,
-                submittedHash.getBytes()
-        )) {
+                submittedHash
+        );
+
+        if (!otpMatches) {
+
             entry.attempts++;
 
             if (entry.attempts >= maxAttempts) {
@@ -167,40 +206,57 @@ public class PasswordResetService {
             throw invalidOtp();
         }
 
+        // OTP is correct. Verify account status.
         User user = userRepository
                 .findByEmailIgnoreCase(email)
                 .filter(u -> Boolean.TRUE.equals(u.getActive()))
                 .orElseThrow(() -> {
+
                     otpStorage.remove(email);
+
                     return invalidOtp();
                 });
 
+        // Update password using the existing encoder.
         user.setPasswordHash(
-                passwordEncoder.encode(request.getNewPassword())
+                passwordEncoder.encode(
+                        request.getNewPassword()
+                )
         );
 
         user.setMustChangePassword(false);
 
         userRepository.save(user);
 
-        // OTP can only be used once.
+        // OTP is single-use.
         otpStorage.remove(email);
     }
 
-    // =====================================================
-    // SEND GMAIL
-    // =====================================================
 
-    private void sendEmail(String email, String otp) {
+    /* ========================================
+       SEND GMAIL
+    ======================================== */
 
-        SimpleMailMessage message = new SimpleMailMessage();
+    private void sendEmail(
+            String email,
+            String otp
+    ) {
 
-        if (mailFrom != null && !mailFrom.isBlank()) {
+        SimpleMailMessage message =
+                new SimpleMailMessage();
+
+        if (
+                mailFrom != null &&
+                        !mailFrom.isBlank()
+        ) {
             message.setFrom(mailFrom);
         }
 
         message.setTo(email);
-        message.setSubject("SmartStock - Password Reset OTP");
+
+        message.setSubject(
+                "SmartStock - Password Reset OTP"
+        );
 
         message.setText(
                 "Hello,\n\n" +
@@ -217,13 +273,18 @@ public class PasswordResetService {
         mailSender.send(message);
     }
 
-    // =====================================================
-    // OTP HASH
-    // =====================================================
 
-    private byte[] hashOtp(String email, String otp) {
+    /* ========================================
+       HASH OTP
+    ======================================== */
+
+    private byte[] hashOtp(
+            String email,
+            String otp
+    ) {
 
         try {
+
             MessageDigest digest =
                     MessageDigest.getInstance("SHA-256");
 
@@ -234,6 +295,7 @@ public class PasswordResetService {
             return digest.digest(input);
 
         } catch (Exception exception) {
+
             throw new IllegalStateException(
                     "Unable to process OTP",
                     exception
@@ -241,9 +303,10 @@ public class PasswordResetService {
         }
     }
 
-    // =====================================================
-    // CLEAN EXPIRED OTP
-    // =====================================================
+
+    /* ========================================
+       REMOVE EXPIRED OTP
+    ======================================== */
 
     private void removeExpiredEntries(long now) {
 
@@ -252,14 +315,28 @@ public class PasswordResetService {
         );
     }
 
-    // =====================================================
-    // HELPERS
-    // =====================================================
+
+    /* ========================================
+       NORMALIZE EMAIL
+    ======================================== */
 
     private String normalizeEmail(String email) {
 
+        if (email == null || email.isBlank()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Email is required"
+            );
+        }
+
         return email.trim().toLowerCase(Locale.ROOT);
     }
+
+
+    /* ========================================
+       INVALID OTP RESPONSE
+    ======================================== */
 
     private ResponseStatusException invalidOtp() {
 
@@ -269,14 +346,17 @@ public class PasswordResetService {
         );
     }
 
-    // =====================================================
-    // IN-MEMORY OTP ENTRY
-    // =====================================================
+
+    /* ========================================
+       OTP STORAGE
+    ======================================== */
 
     private static class OtpEntry {
 
         private final byte[] otpHash;
+
         private final long expiresAt;
+
         private final long resendAfter;
 
         private int attempts;
@@ -286,6 +366,7 @@ public class PasswordResetService {
                 long expiresAt,
                 long resendAfter
         ) {
+
             this.otpHash = otpHash;
             this.expiresAt = expiresAt;
             this.resendAfter = resendAfter;
