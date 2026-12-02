@@ -1,4 +1,3 @@
-
 "use strict";
 
 const STOCK_PAGE_SIZE = 10;
@@ -6,7 +5,10 @@ const STOCK_PAGE_SIZE = 10;
 let stockItems = [];
 let lowStockItems = [];
 let currentPage = 0;
+
 let isSavingAdjustment = false;
+let isCancellingMovement = false;
+let currentHistoryProductId = null;
 
 const stockElements = {
     totalProducts: document.getElementById("total-products"),
@@ -90,7 +92,6 @@ async function initializeStock() {
 }
 
 
-
 /* ========================================
    API
 ======================================== */
@@ -130,6 +131,7 @@ async function loadLowStockItems() {
 ======================================== */
 
 function bindStockEvents() {
+
     stockElements.search.addEventListener("input", () => {
         currentPage = 0;
         renderStockTable();
@@ -162,8 +164,15 @@ function bindStockEvents() {
         openAdjustmentModal();
     });
 
-    stockElements.closeAdjustment.addEventListener("click", closeAdjustmentModal);
-    stockElements.cancelAdjustment.addEventListener("click", closeAdjustmentModal);
+    stockElements.closeAdjustment.addEventListener(
+        "click",
+        closeAdjustmentModal
+    );
+
+    stockElements.cancelAdjustment.addEventListener(
+        "click",
+        closeAdjustmentModal
+    );
 
     stockElements.adjustmentModal.addEventListener("click", event => {
         if (event.target.matches("[data-close-adjustment]")) {
@@ -176,12 +185,32 @@ function bindStockEvents() {
         saveStockAdjustment
     );
 
-    stockElements.adjustmentProduct.addEventListener("change", updateCurrentStock);
+    stockElements.adjustmentProduct.addEventListener(
+        "change",
+        updateCurrentStock
+    );
 
-    stockElements.tableBody.addEventListener("click", handleStockTableAction);
+    stockElements.tableBody.addEventListener(
+        "click",
+        handleStockTableAction
+    );
 
-    stockElements.closeHistory.addEventListener("click", closeHistoryModal);
-    stockElements.closeHistoryButton.addEventListener("click", closeHistoryModal);
+    stockElements.closeHistory.addEventListener(
+        "click",
+        closeHistoryModal
+    );
+
+    stockElements.closeHistoryButton.addEventListener(
+        "click",
+        closeHistoryModal
+    );
+
+    // HISTORY TABLE ACTIONS
+
+    stockElements.historyTableBody.addEventListener(
+        "click",
+        handleHistoryTableAction
+    );
 
     stockElements.historyModal.addEventListener("click", event => {
         if (event.target.matches("[data-close-history]")) {
@@ -190,6 +219,7 @@ function bindStockEvents() {
     });
 
     document.addEventListener("keydown", event => {
+
         if (event.key !== "Escape") {
             return;
         }
@@ -210,14 +240,23 @@ function bindStockEvents() {
 ======================================== */
 
 function getFilteredStock() {
-    const keyword = stockElements.search.value.trim().toLowerCase();
-    const status = stockElements.statusFilter.value;
+
+    const keyword =
+        stockElements.search.value.trim().toLowerCase();
+
+    const status =
+        stockElements.statusFilter.value;
 
     return stockItems.filter(item => {
+
         const matchesKeyword =
             !keyword ||
-            String(item.productName || "").toLowerCase().includes(keyword) ||
-            String(item.productCode || "").toLowerCase().includes(keyword);
+            String(item.productName || "")
+                .toLowerCase()
+                .includes(keyword) ||
+            String(item.productCode || "")
+                .toLowerCase()
+                .includes(keyword);
 
         const matchesStatus =
             status === "all" ||
@@ -229,14 +268,18 @@ function getFilteredStock() {
 
 
 /* ========================================
-   TABLE
+   STOCK TABLE
 ======================================== */
 
 function renderStockTable() {
+
     const filteredItems = getFilteredStock();
 
     const totalItems = filteredItems.length;
-    const totalPages = Math.ceil(totalItems / STOCK_PAGE_SIZE);
+
+    const totalPages = Math.ceil(
+        totalItems / STOCK_PAGE_SIZE
+    );
 
     if (totalPages > 0 && currentPage >= totalPages) {
         currentPage = totalPages - 1;
@@ -250,6 +293,7 @@ function renderStockTable() {
     );
 
     if (visibleItems.length === 0) {
+
         stockElements.tableBody.innerHTML = `
             <tr>
                 <td colspan="7" class="table-empty">
@@ -257,13 +301,17 @@ function renderStockTable() {
                 </td>
             </tr>
         `;
+
     } else {
+
         stockElements.tableBody.innerHTML = visibleItems
             .map(renderStockRow)
             .join("");
     }
 
-    const firstItem = totalItems === 0 ? 0 : startIndex + 1;
+    const firstItem =
+        totalItems === 0 ? 0 : startIndex + 1;
+
     const lastItem = Math.min(
         startIndex + STOCK_PAGE_SIZE,
         totalItems
@@ -277,21 +325,26 @@ function renderStockTable() {
             ? "0"
             : `${currentPage + 1} / ${totalPages}`;
 
-    stockElements.previousPage.disabled = currentPage === 0;
+    stockElements.previousPage.disabled =
+        currentPage === 0;
 
     stockElements.nextPage.disabled =
-        totalPages === 0 || currentPage >= totalPages - 1;
+        totalPages === 0 ||
+        currentPage >= totalPages - 1;
 }
 
 
 function renderStockRow(item) {
+
     const quantity = Number(item.currentQuantity || 0);
+
     const minimumStock = Number(item.minimumStock || 0);
 
     const stockStatus = getStockStatus(item.stockStatus);
 
     return `
         <tr>
+
             <td>
                 <div class="stock-product-cell">
                     <strong>${escapeHTML(item.productName)}</strong>
@@ -323,6 +376,7 @@ function renderStockRow(item) {
 
             <td>
                 <div class="action-buttons">
+
                     <button type="button"
                             class="table-action"
                             data-action="history"
@@ -336,14 +390,17 @@ function renderStockRow(item) {
                             data-id="${Number(item.productId)}">
                         Adjust
                     </button>
+
                 </div>
             </td>
+
         </tr>
     `;
 }
 
 
 function getStockStatus(status) {
+
     if (status === "OUT_OF_STOCK") {
         return {
             label: "Out of Stock",
@@ -370,10 +427,13 @@ function getStockStatus(status) {
 ======================================== */
 
 function populateAdjustmentProducts() {
+
     const options = stockItems
         .map(item => `
             <option value="${Number(item.productId)}">
-                ${escapeHTML(item.productCode)} - ${escapeHTML(item.productName)}
+                ${escapeHTML(item.productCode)}
+                -
+                ${escapeHTML(item.productName)}
             </option>
         `)
         .join("");
@@ -386,7 +446,9 @@ function populateAdjustmentProducts() {
 
 
 function updateCurrentStock() {
-    const productId = Number(stockElements.adjustmentProduct.value);
+
+    const productId =
+        Number(stockElements.adjustmentProduct.value);
 
     const item = stockItems.find(
         stock => Number(stock.productId) === productId
@@ -403,16 +465,22 @@ function updateCurrentStock() {
 ======================================== */
 
 function openAdjustmentModal(productId = null) {
+
     stockElements.adjustmentForm.reset();
 
     hideAdjustmentMessage();
 
     stockElements.adjustmentCurrentStock.value = "—";
+
     stockElements.adjustmentType.value = "IN";
+
     stockElements.adjustmentModal.hidden = false;
 
     if (productId !== null) {
-        stockElements.adjustmentProduct.value = String(productId);
+
+        stockElements.adjustmentProduct.value =
+            String(productId);
+
         updateCurrentStock();
     }
 
@@ -421,12 +489,15 @@ function openAdjustmentModal(productId = null) {
 
 
 function closeAdjustmentModal() {
+
     if (isSavingAdjustment) {
         return;
     }
 
     stockElements.adjustmentModal.hidden = true;
+
     stockElements.adjustmentForm.reset();
+
     hideAdjustmentMessage();
 }
 
@@ -436,6 +507,7 @@ function closeAdjustmentModal() {
 ======================================== */
 
 async function saveStockAdjustment(event) {
+
     event.preventDefault();
 
     if (isSavingAdjustment) {
@@ -443,10 +515,16 @@ async function saveStockAdjustment(event) {
     }
 
     const payload = {
-        productId: Number(stockElements.adjustmentProduct.value),
-        quantity: Number(stockElements.adjustmentQuantity.value),
-        adjustmentType: stockElements.adjustmentType.value,
-        remarks: stockElements.adjustmentRemarks.value.trim()
+        productId: Number(
+            stockElements.adjustmentProduct.value
+        ),
+        quantity: Number(
+            stockElements.adjustmentQuantity.value
+        ),
+        adjustmentType:
+        stockElements.adjustmentType.value,
+        remarks:
+            stockElements.adjustmentRemarks.value.trim()
     };
 
     if (
@@ -465,11 +543,16 @@ async function saveStockAdjustment(event) {
     );
 
     if (!selectedProduct) {
-        showAdjustmentMessage("Selected product could not be found.");
+
+        showAdjustmentMessage(
+            "Selected product could not be found."
+        );
+
         return;
     }
 
-    const currentQuantity = Number(selectedProduct.currentQuantity || 0);
+    const currentQuantity =
+        Number(selectedProduct.currentQuantity || 0);
 
     if (
         payload.adjustmentType === "OUT" &&
@@ -482,11 +565,17 @@ async function saveStockAdjustment(event) {
     }
 
     isSavingAdjustment = true;
+
     stockElements.saveAdjustment.disabled = true;
+
     stockElements.saveAdjustment.textContent = "Saving...";
 
     try {
-        await apiPost("/api/inventory/adjust", payload);
+
+        await apiPost(
+            "/api/inventory/adjust",
+            payload
+        );
 
         closeAdjustmentAfterSave();
 
@@ -497,33 +586,45 @@ async function saveStockAdjustment(event) {
         ]);
 
         populateAdjustmentProducts();
+
         renderStockTable();
 
-        showStockPageMessage("Stock adjustment recorded successfully.");
+        showStockPageMessage(
+            "Stock adjustment recorded successfully."
+        );
 
     } catch (error) {
+
         showAdjustmentMessage(error.message);
 
     } finally {
+
         isSavingAdjustment = false;
+
         stockElements.saveAdjustment.disabled = false;
-        stockElements.saveAdjustment.textContent = "Save Adjustment";
+
+        stockElements.saveAdjustment.textContent =
+            "Save Adjustment";
     }
 }
 
 
 function closeAdjustmentAfterSave() {
+
     stockElements.adjustmentModal.hidden = true;
+
     stockElements.adjustmentForm.reset();
+
     hideAdjustmentMessage();
 }
 
 
 /* ========================================
-   TABLE ACTIONS
+   STOCK TABLE ACTIONS
 ======================================== */
 
 async function handleStockTableAction(event) {
+
     const button = event.target.closest("[data-action]");
 
     if (!button) {
@@ -531,14 +632,18 @@ async function handleStockTableAction(event) {
     }
 
     const productId = Number(button.dataset.id);
+
     const action = button.dataset.action;
 
     if (action === "adjust") {
+
         openAdjustmentModal(productId);
+
         return;
     }
 
     if (action === "history") {
+
         await openHistoryModal(productId);
     }
 }
@@ -549,16 +654,24 @@ async function handleStockTableAction(event) {
 ======================================== */
 
 async function openHistoryModal(productId) {
+
     const item = stockItems.find(
         stock => Number(stock.productId) === productId
     );
 
     if (!item) {
-        showStockPageMessage("Product could not be found.");
+
+        showStockPageMessage(
+            "Product could not be found."
+        );
+
         return;
     }
 
-    stockElements.historyTitle.textContent = "Stock History";
+    currentHistoryProductId = productId;
+
+    stockElements.historyTitle.textContent =
+        "Stock History";
 
     stockElements.historyDescription.textContent =
         "View all recorded stock movements for this product.";
@@ -569,6 +682,18 @@ async function openHistoryModal(productId) {
     stockElements.historyProductCode.textContent =
         item.productCode || "—";
 
+    stockElements.historyModal.hidden = false;
+
+    await loadHistoryMovements(productId);
+}
+
+
+/* ========================================
+   LOAD HISTORY
+======================================== */
+
+async function loadHistoryMovements(productId) {
+
     stockElements.historyTableBody.innerHTML = `
         <tr>
             <td colspan="5" class="table-loading">
@@ -577,9 +702,8 @@ async function openHistoryModal(productId) {
         </tr>
     `;
 
-    stockElements.historyModal.hidden = false;
-
     try {
+
         const result = await apiGet(
             `/api/inventory/history/${productId}`
         );
@@ -589,10 +713,12 @@ async function openHistoryModal(productId) {
         renderHistoryTable(movements);
 
     } catch (error) {
+
         stockElements.historyTableBody.innerHTML = `
             <tr>
                 <td colspan="5" class="table-empty">
-                    Unable to load history: ${escapeHTML(error.message)}
+                    Unable to load history:
+                    ${escapeHTML(error.message)}
                 </td>
             </tr>
         `;
@@ -600,8 +726,22 @@ async function openHistoryModal(productId) {
 }
 
 
+/* ========================================
+   RENDER HISTORY
+======================================== */
+
 function renderHistoryTable(movements) {
+
+    const lastHeader = document.querySelector(
+        ".history-table thead th:last-child"
+    );
+
+    if (lastHeader) {
+        lastHeader.textContent = "BALANCE / ACTION";
+    }
+
     if (movements.length === 0) {
+
         stockElements.historyTableBody.innerHTML = `
             <tr>
                 <td colspan="5" class="table-empty">
@@ -609,26 +749,68 @@ function renderHistoryTable(movements) {
                 </td>
             </tr>
         `;
+
         return;
     }
 
     stockElements.historyTableBody.innerHTML = movements
         .map(movement => {
-            const quantityChange = Number(movement.quantityChange || 0);
+
+            const quantityChange =
+                Number(movement.quantityChange || 0);
+
             const isIncoming = quantityChange > 0;
 
-            const movementClass = isIncoming ? "in" : "out";
+            const movementClass =
+                isIncoming ? "in" : "out";
 
-            const movementLabel = String(movement.movementType || "")
-                .replaceAll("_", " ");
+            const movementLabel =
+                String(movement.movementType || "")
+                    .replaceAll("_", " ");
 
             const quantityText = isIncoming
                 ? `+${formatNumber(quantityChange)}`
                 : formatNumber(quantityChange);
 
+            const movementId =
+                Number(movement.id);
+
+            const isCancelled =
+                movement.cancelled === true;
+
+            const canCancel =
+                movement.canCancel === true;
+
+            let actionHTML = `
+                <span class="history-no-action">—</span>
+            `;
+
+            if (canCancel && !isCancelled) {
+
+                actionHTML = `
+                    <button
+                        type="button"
+                        class="history-cancel-button"
+                        data-cancel-movement-id="${movementId}">
+                        Cancel
+                    </button>
+                `;
+
+            } else if (isCancelled) {
+
+                actionHTML = `
+                    <span class="history-cancelled-label">
+                        Cancelled
+                    </span>
+                `;
+            }
+
             return `
-                <tr>
-                    <td>${formatDate(movement.createdAt)}</td>
+                <tr class="${isCancelled ? "history-row-cancelled" : ""}">
+
+                    <td>
+                        ${formatDate(movement.createdAt)}
+                    </td>
 
                     <td>
                         <span class="movement-type ${movementClass}">
@@ -637,7 +819,9 @@ function renderHistoryTable(movements) {
                     </td>
 
                     <td>
-                        ${escapeHTML(movement.referenceNumber || "-")}
+                        ${escapeHTML(
+                movement.referenceNumber || "-"
+            )}
                     </td>
 
                     <td class="movement-quantity ${movementClass}">
@@ -645,17 +829,151 @@ function renderHistoryTable(movements) {
                     </td>
 
                     <td>
-                        ${formatNumber(movement.quantityAfter)}
+                        <div class="history-balance-cell">
+
+                            <strong>
+                                ${formatNumber(movement.quantityAfter)}
+                            </strong>
+
+                            ${actionHTML}
+
+                        </div>
                     </td>
+
                 </tr>
             `;
+
         })
         .join("");
 }
 
 
+/* ========================================
+   HISTORY CANCEL ACTION
+======================================== */
+
+async function handleHistoryTableAction(event) {
+
+    const button = event.target.closest(
+        "[data-cancel-movement-id]"
+    );
+
+    if (!button) {
+        return;
+    }
+
+    const movementId = Number(
+        button.dataset.cancelMovementId
+    );
+
+    if (!movementId || isCancellingMovement) {
+        return;
+    }
+
+    await cancelStockMovement(movementId, button);
+}
+
+
+/* ========================================
+   CANCEL STOCK MOVEMENT
+======================================== */
+
+async function cancelStockMovement(movementId, button) {
+
+    if (isCancellingMovement) {
+        return;
+    }
+
+    const confirmed = window.confirm(
+        "Are you sure you want to cancel this stock adjustment?\n\n" +
+        "The system will reverse the stock quantity and keep the original history record.\n\n" +
+        "This action cannot be repeated."
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    isCancellingMovement = true;
+
+    button.disabled = true;
+
+    button.textContent = "Cancelling...";
+
+    try {
+
+        await apiPost(
+            `/api/inventory/history/${movementId}/cancel`,
+            {}
+        );
+
+        // Refresh inventory data.
+        const refreshResults = await Promise.allSettled([
+
+            loadStockItems(),
+
+            loadStockSummary(),
+
+            loadLowStockItems()
+
+        ]);
+
+        populateAdjustmentProducts();
+
+        renderStockTable();
+
+        // Refresh current history without closing the modal.
+        if (currentHistoryProductId !== null) {
+
+            await loadHistoryMovements(
+                currentHistoryProductId
+            );
+        }
+
+        const refreshFailed = refreshResults.some(
+            result => result.status === "rejected"
+        );
+
+        if (refreshFailed) {
+
+            showStockPageMessage(
+                "Stock adjustment cancelled. Some inventory information could not refresh. Please refresh the page."
+            );
+
+        } else {
+
+            showStockPageMessage(
+                "Stock adjustment cancelled successfully."
+            );
+        }
+
+    } catch (error) {
+
+        showStockPageMessage(
+            `Unable to cancel stock adjustment: ${error.message}`
+        );
+
+        if (button.isConnected) {
+            button.disabled = false;
+            button.textContent = "Cancel";
+        }
+
+    } finally {
+
+        isCancellingMovement = false;
+    }
+}
+
+
+/* ========================================
+   CLOSE HISTORY
+======================================== */
+
 function closeHistoryModal() {
+
     stockElements.historyModal.hidden = true;
+
+    currentHistoryProductId = null;
 }
 
 
@@ -664,16 +982,24 @@ function closeHistoryModal() {
 ======================================== */
 
 function showStockPageMessage(message) {
+
     stockElements.pageMessage.textContent = message;
+
     stockElements.pageMessage.classList.add("show");
 }
 
+
 function showAdjustmentMessage(message) {
+
     stockElements.adjustmentMessage.textContent = message;
+
     stockElements.adjustmentMessage.classList.add("show");
 }
 
+
 function hideAdjustmentMessage() {
+
     stockElements.adjustmentMessage.textContent = "";
+
     stockElements.adjustmentMessage.classList.remove("show");
 }

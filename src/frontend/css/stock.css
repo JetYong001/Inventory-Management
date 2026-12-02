@@ -1024,4 +1024,72 @@
     .modal-footer button {
         width: 100%;
     }
+    /* ========================================
+   STOCK HISTORY CANCEL
+======================================== */
+
+    .history-balance-cell {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 7px;
+    }
+
+    .history-balance-cell strong {
+        color: #36516b;
+        font-size: 11px;
+        font-weight: 700;
+    }
+
+    .history-cancel-button {
+        min-height: 27px;
+        padding: 0 10px;
+
+        border: 1px solid #f0caca;
+        border-radius: 5px;
+
+        color: #c33e3e;
+        background: #fff5f5;
+
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 700;
+
+        cursor: pointer;
+        transition: all .15s ease;
+    }
+
+    .history-cancel-button:hover {
+        border-color: #e7aaaa;
+        background: #ffecec;
+    }
+
+    .history-cancel-button:disabled {
+        opacity: .55;
+        cursor: not-allowed;
+    }
+
+    .history-cancelled-label {
+        display: inline-flex;
+        align-items: center;
+
+        padding: 4px 8px;
+
+        border-radius: 5px;
+
+        color: #b33c3c;
+        background: #fff0f0;
+
+        font-size: 9px;
+        font-weight: 750;
+    }
+
+    .history-no-action {
+        color: #a0aab5;
+        font-size: 10px;
+    }
+
+    .history-row-cancelled {
+        background: #fffafa;
+    }
 }
