@@ -118,12 +118,52 @@
         return data;
     }
 
-    async function loadSalesOrders() {
 
-        const result = await apiRequest(API.sales);
+    async function loadSalesOrders(page = currentPage) {
+        const params = new URLSearchParams({
+            page: String(page),
+            size: String(PAGE_SIZE),
+            keyword: elements.search.value.trim(),
+            status: elements.statusFilter.value || "ALL"
+        });
 
-        return Array.isArray(result) ? result : [];
+        const result = await apiRequest(
+            `/api/sales/page?${params.toString()}`
+        );
+
+        if (!result || !Array.isArray(result.content)) {
+            throw new Error("Invalid sales pagination response.");
+        }
+
+        const totalPages = Number(result.totalPages || 0);
+
+        // If the last record on a page was deleted, go to the last valid page.
+        if (totalPages > 0 && page >= totalPages) {
+            return loadSalesOrders(totalPages - 1);
+        }
+
+        currentPage = Number(result.number ?? page);
+
+        loadSalesOrders.totalPages = totalPages;
+        loadSalesOrders.totalElements = Number(result.totalElements || 0);
+
+        return result.content;
     }
+
+
+    async function loadSalesSummary() {
+        const result = await apiRequest("/api/sales/summary");
+
+        if (!result || typeof result !== "object") {
+            throw new Error("Invalid sales summary response.");
+        }
+
+        updateSummary.data = result;
+
+        return result;
+    }
+
+
 
     async function loadCustomers() {
 
@@ -162,21 +202,23 @@
 
     document.addEventListener("DOMContentLoaded", initializeOrders);
 
-    async function initializeOrders() {
 
+    async function initializeOrders() {
         bindEvents();
+        installServerPaginationControls();
 
         elements.tableBody.innerHTML = `
-            <tr>
-                <td colspan="7" class="table-loading">
-                    Loading sales orders...
-                </td>
-            </tr>
-        `;
+        <tr>
+            <td colspan="7" class="table-loading">
+                Loading sales orders...
+            </td>
+        </tr>
+    `;
 
         const results = await Promise.allSettled([
-            loadSalesOrders(),
-            loadCustomers()
+            loadSalesOrders(0),
+            loadCustomers(),
+            loadSalesSummary()
         ]);
 
         if (results[0].status === "fulfilled") {
@@ -187,12 +229,13 @@
             );
 
             elements.tableBody.innerHTML = `
-                <tr>
-                    <td colspan="7" class="table-empty">
-                        Unable to load sales orders.
-                    </td>
-                </tr>
-            `;
+            <tr>
+                <td colspan="7" class="table-empty">
+                    Unable to load sales orders.
+                </td>
+            </tr>
+        `;
+
             return;
         }
 
@@ -200,14 +243,23 @@
             customers = results[1].value;
         } else {
             customers = [];
+
             showPageMessage(
                 `Unable to load customers: ${results[1].reason.message}`
+            );
+        }
+
+        if (results[2].status === "rejected") {
+            console.error(
+                "Sales summary loading failed:",
+                results[2].reason
             );
         }
 
         updateSummary();
         renderOrders();
     }
+
 
     function bindEvents() {
 
@@ -403,124 +455,65 @@
         });
     }
 
+
     function updateSummary() {
-
-        const draftOrders = salesOrders.filter(
-            order => order.status === "DRAFT"
-        );
-
-        const completedOrders = salesOrders.filter(
-            order => order.status === "COMPLETED"
-        );
-
-        const revenue = completedOrders.reduce(
-            (total, order) => total + Number(order.totalAmount || 0),
-            0
-        );
+        const summary = updateSummary.data || {};
 
         elements.totalOrders.textContent =
-            salesOrders.length.toLocaleString("en-MY");
+            Number(summary.totalOrders || 0).toLocaleString("en-MY");
 
         elements.draftOrders.textContent =
-            draftOrders.length.toLocaleString("en-MY");
+            Number(summary.draftOrders || 0).toLocaleString("en-MY");
 
         elements.completedOrders.textContent =
-            completedOrders.length.toLocaleString("en-MY");
+            Number(summary.completedOrders || 0).toLocaleString("en-MY");
 
-        elements.salesRevenue.textContent = formatCurrency(revenue);
+        elements.salesRevenue.textContent =
+            formatCurrency(summary.salesRevenue || 0);
     }
+
+
 
     function getFilteredOrders() {
-
-        const keyword = elements.search.value.trim().toLowerCase();
-        const status = elements.statusFilter.value;
-
-        return [...salesOrders]
-            .filter(order => {
-
-                if (status !== "ALL" && order.status !== status) {
-                    return false;
-                }
-
-                if (!keyword) return true;
-
-                const orderNumber = String(
-                    order.salesNumber || ""
-                ).toLowerCase();
-
-                const customerName = String(
-                    order.customerName || ""
-                ).toLowerCase();
-
-                const customerId = String(
-                    order.customerId || ""
-                ).toLowerCase();
-
-                const productMatch = (order.items || []).some(item => {
-
-                    const code = String(
-                        item.productCode || ""
-                    ).toLowerCase();
-
-                    const name = String(
-                        item.productName || ""
-                    ).toLowerCase();
-
-                    return code.includes(keyword) ||
-                        name.includes(keyword);
-                });
-
-                return orderNumber.includes(keyword) ||
-                    customerName.includes(keyword) ||
-                    customerId.includes(keyword) ||
-                    productMatch;
-            })
-            .sort((a, b) => {
-                return new Date(b.salesDate || 0) -
-                    new Date(a.salesDate || 0);
-            });
+        // Search and status filtering are now performed by the backend.
+        return salesOrders;
     }
 
+
+
     function renderOrders() {
+        const pageOrders = getFilteredOrders();
 
-        const filtered = getFilteredOrders();
+        const totalElements = loadSalesOrders.totalElements || 0;
+        const totalPages = loadSalesOrders.totalPages || 0;
 
-        const totalPages = Math.ceil(
-            filtered.length / PAGE_SIZE
-        );
-
-        if (currentPage >= totalPages) {
-            currentPage = Math.max(0, totalPages - 1);
-        }
-
-        const start = currentPage * PAGE_SIZE;
-
-        const pageOrders = filtered.slice(
-            start,
-            start + PAGE_SIZE
-        );
+        const start = totalElements === 0
+            ? 0
+            : currentPage * PAGE_SIZE + 1;
 
         if (pageOrders.length === 0) {
             elements.tableBody.innerHTML = `
-                <tr>
-                    <td colspan="7" class="table-empty">
-                        No sales orders found.
-                    </td>
-                </tr>
-            `;
+            <tr>
+                <td colspan="7" class="table-empty">
+                    No sales orders found.
+                </td>
+            </tr>
+        `;
         } else {
             elements.tableBody.innerHTML = pageOrders
                 .map(renderOrderRow)
                 .join("");
         }
 
+        const end = Math.min(
+            currentPage * PAGE_SIZE + pageOrders.length,
+            totalElements
+        );
+
         elements.paginationInfo.textContent =
-            filtered.length === 0
+            totalElements === 0
                 ? "Showing 0 orders"
-                : `Showing ${start + 1}-${Math.min(
-                    start + PAGE_SIZE,
-                    filtered.length
-                )} of ${filtered.length} orders`;
+                : `Showing ${start}-${end} of ${totalElements} orders`;
 
         elements.currentPage.textContent =
             totalPages === 0
@@ -528,8 +521,11 @@
                 : `${currentPage + 1} / ${totalPages}`;
 
         elements.previousPage.disabled = currentPage <= 0;
-        elements.nextPage.disabled = currentPage >= totalPages - 1;
+
+        elements.nextPage.disabled =
+            currentPage >= totalPages - 1;
     }
+
 
     function renderOrderRow(order) {
 
@@ -1355,15 +1351,39 @@
         elements.detailsModal.hidden = true;
     }
 
-    async function reloadOrders() {
 
-        salesOrders = await loadSalesOrders();
+    async function reloadOrders(page = currentPage) {
+        currentPage = page;
 
-        currentPage = 0;
+        try {
+            const results = await Promise.allSettled([
+                loadSalesOrders(page),
+                loadSalesSummary()
+            ]);
 
-        updateSummary();
-        renderOrders();
+            if (results[0].status === "rejected") {
+                throw results[0].reason;
+            }
+
+            salesOrders = results[0].value;
+
+            if (results[1].status === "rejected") {
+                console.error(
+                    "Unable to refresh sales summary:",
+                    results[1].reason
+                );
+            }
+
+            updateSummary();
+            renderOrders();
+
+        } catch (error) {
+            showPageMessage(
+                `Unable to reload sales orders: ${error.message}`
+            );
+        }
     }
+
 
     function formatCurrency(value) {
 
@@ -1408,6 +1428,61 @@
         );
     }
 
+
+    function installServerPaginationControls() {
+        function replaceControl(key) {
+            const oldElement = elements[key];
+
+            const newElement = oldElement.cloneNode(true);
+
+            if ("value" in oldElement) {
+                newElement.value = oldElement.value;
+            }
+
+            oldElement.replaceWith(newElement);
+
+            elements[key] = newElement;
+
+            return newElement;
+        }
+
+        const search = replaceControl("search");
+        const statusFilter = replaceControl("statusFilter");
+        const previousPage = replaceControl("previousPage");
+        const nextPage = replaceControl("nextPage");
+
+        let searchTimer = null;
+
+        search.addEventListener("input", () => {
+            clearTimeout(searchTimer);
+
+            searchTimer = setTimeout(() => {
+                currentPage = 0;
+                reloadOrders(0);
+            }, 300);
+        });
+
+        statusFilter.addEventListener("change", () => {
+            currentPage = 0;
+            reloadOrders(0);
+        });
+
+        previousPage.addEventListener("click", () => {
+            if (currentPage > 0) {
+                reloadOrders(currentPage - 1);
+            }
+        });
+
+        nextPage.addEventListener("click", () => {
+            const totalPages = loadSalesOrders.totalPages || 0;
+
+            if (currentPage + 1 < totalPages) {
+                reloadOrders(currentPage + 1);
+            }
+        });
+    }
+
+
     function showPageMessage(message, type = "error") {
 
         elements.pageMessage.textContent = message;
@@ -1430,5 +1505,7 @@
         elements.formMessage.textContent = "";
         elements.formMessage.classList.remove("show");
     }
+
+
 
 })();

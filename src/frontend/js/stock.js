@@ -56,6 +56,7 @@ const stockElements = {
 
 document.addEventListener("DOMContentLoaded", initializeStock);
 
+
 async function initializeStock() {
     bindStockEvents();
 
@@ -69,8 +70,7 @@ async function initializeStock() {
 
     const results = await Promise.allSettled([
         loadStockItems(),
-        loadStockSummary(),
-        loadLowStockItems()
+        loadStockSummary()
     ]);
 
     if (results[0].status === "rejected") {
@@ -85,16 +85,10 @@ async function initializeStock() {
         );
     }
 
-    if (results[2].status === "rejected") {
-        lowStockItems = [];
-        showStockPageMessage(
-            `Unable to load low stock records: ${results[2].reason.message}`
-        );
-    }
-
     populateAdjustmentProducts();
     renderStockTable();
 }
+
 
 
 /* ========================================

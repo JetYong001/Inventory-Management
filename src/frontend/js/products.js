@@ -96,37 +96,62 @@ async function apiRequest(endpoint, options = {}) {
 }
 
 
+
+
 async function getAllProducts() {
-    const allProducts = [];
+    const buildUrl = page =>
+        `/api/products?page=${page}&size=${API_PAGE_SIZE}&sortBy=productName&direction=asc`;
 
-    let page = 0;
-    let totalPages = 1;
+    const firstPage = await apiRequest(buildUrl(0));
 
-    do {
-        const result = await apiRequest(
-            `/api/products?page=${page}&size=${API_PAGE_SIZE}&sortBy=productName&direction=asc`
+    if (Array.isArray(firstPage)) {
+        return firstPage;
+    }
+
+    if (!Array.isArray(firstPage?.content)) {
+        throw new Error("Invalid products pagination response.");
+    }
+
+    const totalPages = Number(firstPage.totalPages ?? 1);
+
+    if (
+        !Number.isInteger(totalPages) ||
+        totalPages < 0 ||
+        totalPages > 1000
+    ) {
+        throw new Error("Invalid product page count.");
+    }
+
+    const allProducts = [...firstPage.content];
+
+    // Load four pages concurrently instead of requesting them sequentially.
+    const batchSize = 4;
+
+    for (let start = 1; start < totalPages; start += batchSize) {
+        const end = Math.min(start + batchSize, totalPages);
+
+        const pageNumbers = Array.from(
+            { length: end - start },
+            (_, index) => start + index
         );
 
-        const pageProducts = Array.isArray(result)
-            ? result
-            : result.content || [];
+        const results = await Promise.all(
+            pageNumbers.map(page => apiRequest(buildUrl(page)))
+        );
 
-        allProducts.push(...pageProducts);
+        for (const result of results) {
+            if (!Array.isArray(result?.content)) {
+                throw new Error("Invalid product page response.");
+            }
 
-        totalPages = Array.isArray(result)
-            ? 1
-            : Number(result.totalPages || 1);
-
-        page++;
-
-        if (page > 1000) {
-            throw new Error("Too many product pages to load.");
+            allProducts.push(...result.content);
         }
-
-    } while (page < totalPages);
+    }
 
     return allProducts;
 }
+
+
 
 
 async function getAllCategories() {

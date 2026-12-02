@@ -156,12 +156,37 @@
     }
 
 
-    async function loadPurchases() {
 
-        const result = await apiRequest(API.purchases);
+    async function loadPurchases(page = currentPage) {
+        const params = new URLSearchParams({
+            page: String(page),
+            size: String(PAGE_SIZE),
+            keyword: elements.search.value.trim(),
+            status: elements.statusFilter.value || "ALL"
+        });
 
-        return Array.isArray(result) ? result : [];
+        const result = await apiRequest(
+            `/api/purchases/page?${params.toString()}`
+        );
+
+        if (!result || !Array.isArray(result.content)) {
+            throw new Error("Invalid purchase pagination response.");
+        }
+
+        const totalPages = Number(result.totalPages || 0);
+
+        if (totalPages > 0 && page >= totalPages) {
+            return loadPurchases(totalPages - 1);
+        }
+
+        currentPage = Number(result.number ?? page);
+
+        loadPurchases.totalPages = totalPages;
+        loadPurchases.totalElements = Number(result.totalElements || 0);
+
+        return result.content;
     }
+
 
 
     async function loadSuppliers() {
@@ -182,6 +207,20 @@
 
         return apiRequest(`${API.products}/${id}`);
     }
+
+
+    async function loadPurchaseSummary() {
+        const result = await apiRequest("/api/purchases/summary");
+
+        if (!result || typeof result !== "object") {
+            throw new Error("Invalid purchase summary response.");
+        }
+
+        updateSummary.data = result;
+
+        return result;
+    }
+
 
 
     async function searchProducts(keyword) {
@@ -219,59 +258,64 @@
     );
 
 
-    async function initializePurchases() {
 
+    async function initializePurchases() {
         bindEvents();
+        installServerPaginationControls();
 
         elements.tableBody.innerHTML = `
+        <tr>
+            <td colspan="8" class="table-loading">
+                Loading purchases...
+            </td>
+        </tr>
+    `;
+
+        const results = await Promise.allSettled([
+            loadPurchases(0),
+            loadSuppliers(),
+            loadPurchaseSummary()
+        ]);
+
+        if (results[0].status === "fulfilled") {
+            purchases = results[0].value;
+        } else {
+            showPageMessage(
+                `Unable to load purchases: ${results[0].reason.message}`
+            );
+
+            elements.tableBody.innerHTML = `
             <tr>
-                <td colspan="8" class="table-loading">
-                    Loading purchases...
+                <td colspan="8" class="table-empty">
+                    Unable to load purchases.
                 </td>
             </tr>
         `;
 
-        try {
+            return;
+        }
 
-            const results = await Promise.allSettled([
-                loadPurchases(),
-                loadSuppliers()
-            ]);
-
-            if (results[0].status === "rejected") {
-                throw results[0].reason;
-            }
-
-            purchases = results[0].value;
-
-            if (results[1].status === "fulfilled") {
-                suppliers = results[1].value;
-            } else {
-                suppliers = [];
-
-                showPageMessage(
-                    `Unable to load suppliers: ${results[1].reason.message}`
-                );
-            }
-
-            updateSummary();
-            renderPurchases();
-
-        } catch (error) {
+        if (results[1].status === "fulfilled") {
+            suppliers = results[1].value;
+        } else {
+            suppliers = [];
 
             showPageMessage(
-                `Unable to load purchases: ${error.message}`
+                `Unable to load suppliers: ${results[1].reason.message}`
             );
-
-            elements.tableBody.innerHTML = `
-                <tr>
-                    <td colspan="8" class="table-empty">
-                        Unable to load purchases.
-                    </td>
-                </tr>
-            `;
         }
+
+        if (results[2].status === "rejected") {
+            console.error(
+                "Purchase summary loading failed:",
+                results[2].reason
+            );
+        }
+
+        updateSummary();
+        renderPurchases();
     }
+
 
 
     /* ========================================
@@ -714,178 +758,87 @@
        SUMMARY
     ======================================== */
 
+
     function updateSummary() {
-
-        const draft = purchases.filter(
-            item => item.status === "DRAFT"
-        );
-
-        const partial = purchases.filter(
-            item => item.status === "PARTIALLY_RECEIVED"
-        );
-
-        const received = purchases.filter(
-            item => item.status === "RECEIVED"
-        );
-
+        const summary = updateSummary.data || {};
 
         elements.totalPurchases.textContent =
-            purchases.length.toLocaleString("en-MY");
+            Number(summary.totalPurchases || 0).toLocaleString("en-MY");
 
         elements.draftPurchases.textContent =
-            draft.length.toLocaleString("en-MY");
+            Number(summary.draftPurchases || 0).toLocaleString("en-MY");
 
         elements.partialPurchases.textContent =
-            partial.length.toLocaleString("en-MY");
+            Number(summary.partialPurchases || 0).toLocaleString("en-MY");
 
         elements.receivedPurchases.textContent =
-            received.length.toLocaleString("en-MY");
-
+            Number(summary.receivedPurchases || 0).toLocaleString("en-MY");
     }
+
 
 
     /* ========================================
        SEARCH AND FILTER
     ======================================== */
 
+
     function getFilteredPurchases() {
-
-        const keyword = elements.search.value
-            .trim()
-            .toLowerCase();
-
-        const status = elements.statusFilter.value;
-
-
-        return [...purchases]
-
-            .filter(purchase => {
-
-                if (
-                    status !== "ALL" &&
-                    purchase.status !== status
-                ) {
-                    return false;
-                }
-
-                if (!keyword) return true;
-
-
-                const number = String(
-                    purchase.purchaseNumber || ""
-                ).toLowerCase();
-
-                const supplierName = String(
-                    purchase.supplierName || ""
-                ).toLowerCase();
-
-                const supplierId = String(
-                    purchase.supplierId || ""
-                ).toLowerCase();
-
-
-                const productMatch = (purchase.items || []).some(item => {
-
-                    const code = String(
-                        item.productCode || ""
-                    ).toLowerCase();
-
-                    const name = String(
-                        item.productName || ""
-                    ).toLowerCase();
-
-                    return code.includes(keyword) ||
-                        name.includes(keyword);
-                });
-
-
-                return number.includes(keyword) ||
-                    supplierName.includes(keyword) ||
-                    supplierId.includes(keyword) ||
-                    productMatch;
-
-            })
-
-            .sort((a, b) => {
-
-                return new Date(b.purchaseDate || 0) -
-                    new Date(a.purchaseDate || 0);
-
-            });
+        // Filtering is now handled by the backend.
+        return purchases;
     }
+
 
 
     /* ========================================
        PURCHASE TABLE
     ======================================== */
 
+
     function renderPurchases() {
+        const pagePurchases = getFilteredPurchases();
 
-        const filtered = getFilteredPurchases();
+        const totalElements = loadPurchases.totalElements || 0;
+        const totalPages = loadPurchases.totalPages || 0;
 
-        const totalPages = Math.ceil(
-            filtered.length / PAGE_SIZE
-        );
-
-
-        if (currentPage >= totalPages) {
-
-            currentPage = Math.max(
-                0,
-                totalPages - 1
-            );
-        }
-
-
-        const start = currentPage * PAGE_SIZE;
-
-        const pagePurchases = filtered.slice(
-            start,
-            start + PAGE_SIZE
-        );
-
+        const start = totalElements === 0
+            ? 0
+            : currentPage * PAGE_SIZE + 1;
 
         if (pagePurchases.length === 0) {
-
             elements.tableBody.innerHTML = `
-                <tr>
-                    <td colspan="8" class="table-empty">
-                        No purchases found.
-                    </td>
-                </tr>
-            `;
-
+            <tr>
+                <td colspan="8" class="table-empty">
+                    No purchases found.
+                </td>
+            </tr>
+        `;
         } else {
-
             elements.tableBody.innerHTML = pagePurchases
                 .map(renderPurchaseRow)
                 .join("");
-
         }
 
+        const end = Math.min(
+            currentPage * PAGE_SIZE + pagePurchases.length,
+            totalElements
+        );
 
         elements.paginationInfo.textContent =
-            filtered.length === 0
+            totalElements === 0
                 ? "Showing 0 purchases"
-                : `Showing ${start + 1}-${Math.min(
-                    start + PAGE_SIZE,
-                    filtered.length
-                )} of ${filtered.length} purchases`;
-
+                : `Showing ${start}-${end} of ${totalElements} purchases`;
 
         elements.currentPage.textContent =
             totalPages === 0
                 ? "0"
                 : `${currentPage + 1} / ${totalPages}`;
 
-
-        elements.previousPage.disabled =
-            currentPage <= 0;
+        elements.previousPage.disabled = currentPage <= 0;
 
         elements.nextPage.disabled =
             currentPage >= totalPages - 1;
-
     }
+
 
 
     function renderPurchaseRow(purchase) {
@@ -2648,17 +2601,39 @@
        RELOAD
     ======================================== */
 
-    async function reloadPurchases() {
 
-        purchases = await loadPurchases();
+    async function reloadPurchases(page = currentPage) {
+        currentPage = page;
 
-        currentPage = 0;
+        try {
+            const results = await Promise.allSettled([
+                loadPurchases(page),
+                loadPurchaseSummary()
+            ]);
 
-        updateSummary();
+            if (results[0].status === "rejected") {
+                throw results[0].reason;
+            }
 
-        renderPurchases();
+            purchases = results[0].value;
 
+            if (results[1].status === "rejected") {
+                console.error(
+                    "Unable to refresh purchase summary:",
+                    results[1].reason
+                );
+            }
+
+            updateSummary();
+            renderPurchases();
+
+        } catch (error) {
+            showPageMessage(
+                `Unable to reload purchases: ${error.message}`
+            );
+        }
     }
+
 
 
     /* ========================================
@@ -2791,6 +2766,61 @@
         );
 
     }
+
+    function installServerPaginationControls() {
+        function replaceControl(key) {
+            const oldElement = elements[key];
+
+            const newElement = oldElement.cloneNode(true);
+
+            if ("value" in oldElement) {
+                newElement.value = oldElement.value;
+            }
+
+            oldElement.replaceWith(newElement);
+
+            elements[key] = newElement;
+
+            return newElement;
+        }
+
+        const search = replaceControl("search");
+        const statusFilter = replaceControl("statusFilter");
+        const previousPage = replaceControl("previousPage");
+        const nextPage = replaceControl("nextPage");
+
+        let searchTimer = null;
+
+        search.addEventListener("input", () => {
+            clearTimeout(searchTimer);
+
+            searchTimer = setTimeout(() => {
+                currentPage = 0;
+                reloadPurchases(0);
+            }, 300);
+        });
+
+        statusFilter.addEventListener("change", () => {
+            currentPage = 0;
+            reloadPurchases(0);
+        });
+
+        previousPage.addEventListener("click", () => {
+            if (currentPage > 0) {
+                reloadPurchases(currentPage - 1);
+            }
+        });
+
+        nextPage.addEventListener("click", () => {
+            const totalPages = loadPurchases.totalPages || 0;
+
+            if (currentPage + 1 < totalPages) {
+                reloadPurchases(currentPage + 1);
+            }
+        });
+    }
+
+
 
 
 })();
