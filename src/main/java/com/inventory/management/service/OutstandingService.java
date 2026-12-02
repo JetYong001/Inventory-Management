@@ -1,25 +1,29 @@
-
 package com.inventory.management.service;
 
 import com.inventory.management.dto.response.OutstandingResponse;
 import com.inventory.management.dto.response.OutstandingSummaryResponse;
+
 import com.inventory.management.entity.PurchaseInvoice;
 import com.inventory.management.entity.SalesInvoice;
-import com.inventory.management.entity.SupplierCreditTransaction;
+
 import com.inventory.management.enums.CustomerCreditTransactionType;
 import com.inventory.management.enums.SupplierCreditTransactionType;
+
 import com.inventory.management.repository.CustomerCreditTransactionRepository;
 import com.inventory.management.repository.PaymentRepository;
 import com.inventory.management.repository.PurchaseInvoiceRepository;
 import com.inventory.management.repository.SalesInvoiceRepository;
 import com.inventory.management.repository.SupplierCreditTransactionRepository;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
@@ -31,6 +35,18 @@ public class OutstandingService {
             List.of(
                     CustomerCreditTransactionType.CREDIT_APPLIED,
                     CustomerCreditTransactionType.CREDIT_APPLICATION_REVERSED
+            );
+
+    private static final SupplierCreditTransactionType SUPPLIER_APPLIED =
+            SupplierCreditTransactionType.CREDIT_APPLIED;
+
+    private static final SupplierCreditTransactionType SUPPLIER_REVERSED =
+            SupplierCreditTransactionType.CREDIT_APPLICATION_REVERSED;
+
+    private static final List<SupplierCreditTransactionType> SUPPLIER_CREDIT_TYPES =
+            List.of(
+                    SUPPLIER_APPLIED,
+                    SUPPLIER_REVERSED
             );
 
     private final SalesInvoiceRepository salesInvoiceRepository;
@@ -49,15 +65,51 @@ public class OutstandingService {
         this.salesInvoiceRepository = salesInvoiceRepository;
         this.purchaseInvoiceRepository = purchaseInvoiceRepository;
         this.paymentRepository = paymentRepository;
-        this.customerCreditTransactionRepository = customerCreditTransactionRepository;
-        this.supplierCreditTransactionRepository = supplierCreditTransactionRepository;
+        this.customerCreditTransactionRepository =
+                customerCreditTransactionRepository;
+        this.supplierCreditTransactionRepository =
+                supplierCreditTransactionRepository;
     }
+
+    // ========================================
+    // CUSTOMER OUTSTANDING
+    // ========================================
 
     public List<OutstandingResponse> getCustomerOutstandings() {
 
-        return salesInvoiceRepository.findAll()
-                .stream()
-                .map(this::mapSalesInvoice)
+        List<SalesInvoice> invoices =
+                salesInvoiceRepository.findAll();
+
+        if (invoices.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> invoiceIds = invoices.stream()
+                .map(SalesInvoice::getId)
+                .toList();
+
+        Map<Long, BigDecimal> paidAmounts =
+                toAmountMap(
+                        paymentRepository.getSalesInvoicePaymentTotals(
+                                invoiceIds
+                        )
+                );
+
+        Map<Long, BigDecimal> creditAmounts =
+                toAmountMap(
+                        customerCreditTransactionRepository
+                                .getSalesInvoiceCreditTotals(
+                                        invoiceIds,
+                                        CUSTOMER_APPLIED_TYPES
+                                )
+                );
+
+        return invoices.stream()
+                .map(invoice -> mapSalesInvoice(
+                        invoice,
+                        paidAmounts.getOrDefault(invoice.getId(), ZERO),
+                        creditAmounts.getOrDefault(invoice.getId(), ZERO)
+                ))
                 .filter(response ->
                         response.getOutstandingAmount().compareTo(ZERO) > 0
                 )
@@ -67,12 +119,48 @@ public class OutstandingService {
                 ))
                 .toList();
     }
+
+    // ========================================
+    // SUPPLIER OUTSTANDING
+    // ========================================
 
     public List<OutstandingResponse> getSupplierOutstandings() {
 
-        return purchaseInvoiceRepository.findAll()
-                .stream()
-                .map(this::mapPurchaseInvoice)
+        List<PurchaseInvoice> invoices =
+                purchaseInvoiceRepository.findAll();
+
+        if (invoices.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> invoiceIds = invoices.stream()
+                .map(PurchaseInvoice::getId)
+                .toList();
+
+        Map<Long, BigDecimal> paidAmounts =
+                toAmountMap(
+                        paymentRepository.getPurchaseInvoicePaymentTotals(
+                                invoiceIds
+                        )
+                );
+
+        Map<Long, BigDecimal> creditAmounts =
+                toAmountMap(
+                        supplierCreditTransactionRepository
+                                .getPurchaseInvoiceCreditTotals(
+                                        invoiceIds,
+                                        SUPPLIER_APPLIED,
+                                        SUPPLIER_REVERSED,
+                                        SUPPLIER_CREDIT_TYPES
+                                )
+                );
+
+        return invoices.stream()
+                .map(invoice -> mapPurchaseInvoice(
+                        invoice,
+                        paidAmounts.getOrDefault(invoice.getId(), ZERO),
+                        creditAmounts.getOrDefault(invoice.getId(), ZERO)
+                ))
                 .filter(response ->
                         response.getOutstandingAmount().compareTo(ZERO) > 0
                 )
@@ -82,6 +170,10 @@ public class OutstandingService {
                 ))
                 .toList();
     }
+
+    // ========================================
+    // OUTSTANDING SUMMARY
+    // ========================================
 
     public OutstandingSummaryResponse getOutstandingSummary() {
 
@@ -91,15 +183,17 @@ public class OutstandingService {
         List<OutstandingResponse> supplierOutstandings =
                 getSupplierOutstandings();
 
-        BigDecimal customerOutstanding = customerOutstandings.stream()
-                .map(OutstandingResponse::getOutstandingAmount)
-                .reduce(ZERO, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal customerOutstanding =
+                customerOutstandings.stream()
+                        .map(OutstandingResponse::getOutstandingAmount)
+                        .reduce(ZERO, BigDecimal::add)
+                        .setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal supplierOutstanding = supplierOutstandings.stream()
-                .map(OutstandingResponse::getOutstandingAmount)
-                .reduce(ZERO, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal supplierOutstanding =
+                supplierOutstandings.stream()
+                        .map(OutstandingResponse::getOutstandingAmount)
+                        .reduce(ZERO, BigDecimal::add)
+                        .setScale(2, RoundingMode.HALF_UP);
 
         OutstandingSummaryResponse response =
                 new OutstandingSummaryResponse();
@@ -123,35 +217,30 @@ public class OutstandingService {
         return response;
     }
 
-    private OutstandingResponse mapSalesInvoice(SalesInvoice invoice) {
+    // ========================================
+    // MAP CUSTOMER INVOICE
+    // ========================================
 
-        Long invoiceId = invoice.getId();
+    private OutstandingResponse mapSalesInvoice(
+            SalesInvoice invoice,
+            BigDecimal paidAmount,
+            BigDecimal appliedCredit
+    ) {
 
-        BigDecimal totalAmount = safeAmount(
-                invoice.getTotalAmount()
-        );
+        BigDecimal totalAmount =
+                safeAmount(invoice.getTotalAmount());
 
-        BigDecimal paidAmount = safeAmount(
-                paymentRepository.getTotalSalesInvoicePayments(invoiceId)
-        );
+        BigDecimal outstandingAmount =
+                calculateOutstanding(
+                        totalAmount,
+                        paidAmount,
+                        appliedCredit
+                );
 
-        BigDecimal appliedCredit = safeAmount(
-                customerCreditTransactionRepository
-                        .getNetAppliedCreditForSalesInvoice(
-                                invoiceId,
-                                CUSTOMER_APPLIED_TYPES
-                        )
-        ).max(ZERO);
+        OutstandingResponse response =
+                new OutstandingResponse();
 
-        BigDecimal outstandingAmount = calculateOutstanding(
-                totalAmount,
-                paidAmount,
-                appliedCredit
-        );
-
-        OutstandingResponse response = new OutstandingResponse();
-
-        response.setInvoiceId(invoiceId);
+        response.setInvoiceId(invoice.getId());
         response.setInvoiceNumber(invoice.getInvoiceNumber());
 
         response.setInvoiceDate(
@@ -169,31 +258,30 @@ public class OutstandingService {
         return response;
     }
 
+    // ========================================
+    // MAP SUPPLIER INVOICE
+    // ========================================
+
     private OutstandingResponse mapPurchaseInvoice(
-            PurchaseInvoice invoice
+            PurchaseInvoice invoice,
+            BigDecimal paidAmount,
+            BigDecimal appliedCredit
     ) {
 
-        Long invoiceId = invoice.getId();
+        BigDecimal totalAmount =
+                safeAmount(invoice.getTotalAmount());
 
-        BigDecimal totalAmount = safeAmount(
-                invoice.getTotalAmount()
-        );
+        BigDecimal outstandingAmount =
+                calculateOutstanding(
+                        totalAmount,
+                        paidAmount,
+                        appliedCredit
+                );
 
-        BigDecimal paidAmount = safeAmount(
-                paymentRepository.getTotalPurchaseInvoicePayments(invoiceId)
-        );
+        OutstandingResponse response =
+                new OutstandingResponse();
 
-        BigDecimal appliedCredit = calculateNetSupplierCredit(invoiceId);
-
-        BigDecimal outstandingAmount = calculateOutstanding(
-                totalAmount,
-                paidAmount,
-                appliedCredit
-        );
-
-        OutstandingResponse response = new OutstandingResponse();
-
-        response.setInvoiceId(invoiceId);
+        response.setInvoiceId(invoice.getId());
         response.setInvoiceNumber(invoice.getInvoiceNumber());
         response.setInvoiceDate(invoice.getInvoiceDate());
 
@@ -206,36 +294,49 @@ public class OutstandingService {
         return response;
     }
 
-    private BigDecimal calculateNetSupplierCredit(Long invoiceId) {
+    // ========================================
+    // AGGREGATE RESULT CONVERSION
+    // ========================================
 
-        List<SupplierCreditTransaction> transactions =
-                supplierCreditTransactionRepository
-                        .findByPurchaseInvoice_IdOrderByCreatedAtDesc(
-                                invoiceId
-                        );
+    private Map<Long, BigDecimal> toAmountMap(
+            List<Object[]> rows
+    ) {
 
-        BigDecimal applied = transactions.stream()
-                .filter(transaction ->
-                        transaction.getTransactionType()
-                                == SupplierCreditTransactionType.CREDIT_APPLIED
-                )
-                .map(SupplierCreditTransaction::getAmount)
-                .map(this::safeAmount)
-                .map(BigDecimal::abs)
-                .reduce(ZERO, BigDecimal::add);
+        Map<Long, BigDecimal> result = new HashMap<>();
 
-        BigDecimal reversed = transactions.stream()
-                .filter(transaction ->
-                        transaction.getTransactionType()
-                                == SupplierCreditTransactionType.CREDIT_APPLICATION_REVERSED
-                )
-                .map(SupplierCreditTransaction::getAmount)
-                .map(this::safeAmount)
-                .map(BigDecimal::abs)
-                .reduce(ZERO, BigDecimal::add);
+        for (Object[] row : rows) {
 
-        return applied.subtract(reversed).max(ZERO);
+            if (row == null || row.length < 2 || row[0] == null) {
+                continue;
+            }
+
+            Long id = ((Number) row[0]).longValue();
+
+            result.put(
+                    id,
+                    toBigDecimal(row[1])
+            );
+        }
+
+        return result;
     }
+
+    private BigDecimal toBigDecimal(Object value) {
+
+        if (value == null) {
+            return ZERO;
+        }
+
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
+
+        return new BigDecimal(value.toString());
+    }
+
+    // ========================================
+    // CALCULATION
+    // ========================================
 
     private BigDecimal calculateOutstanding(
             BigDecimal totalAmount,

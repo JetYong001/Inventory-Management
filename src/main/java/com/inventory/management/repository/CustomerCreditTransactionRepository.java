@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.util.Collection;
 import java.util.List;
 
 public interface CustomerCreditTransactionRepository
@@ -51,6 +52,29 @@ public interface CustomerCreditTransactionRepository
             """)
     BigDecimal getNetAppliedCreditForSalesInvoice(
             @Param("invoiceId") Long invoiceId,
+            @Param("transactionTypes")
+            List<CustomerCreditTransactionType> transactionTypes
+    );
+
+    // ========================================
+    // BATCH CREDIT TOTALS
+    // ========================================
+
+    @Query("""
+            SELECT
+                t.salesInvoice.id,
+                CASE
+                    WHEN COALESCE(SUM(t.amount), 0) < 0
+                    THEN -COALESCE(SUM(t.amount), 0)
+                    ELSE 0
+                END
+            FROM CustomerCreditTransaction t
+            WHERE t.salesInvoice.id IN :invoiceIds
+            AND t.transactionType IN :transactionTypes
+            GROUP BY t.salesInvoice.id
+            """)
+    List<Object[]> getSalesInvoiceCreditTotals(
+            @Param("invoiceIds") Collection<Long> invoiceIds,
             @Param("transactionTypes")
             List<CustomerCreditTransactionType> transactionTypes
     );

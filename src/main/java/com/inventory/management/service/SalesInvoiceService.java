@@ -1,28 +1,35 @@
-
 package com.inventory.management.service;
 
 import com.inventory.management.dto.response.SalesInvoiceItemResponse;
 import com.inventory.management.dto.response.SalesInvoiceResponse;
+
 import com.inventory.management.entity.Customer;
 import com.inventory.management.entity.Sales;
 import com.inventory.management.entity.SalesItem;
 import com.inventory.management.entity.SalesInvoice;
 import com.inventory.management.entity.SalesInvoiceItem;
+
 import com.inventory.management.enums.CustomerCreditTransactionType;
 import com.inventory.management.enums.SalesInvoiceStatus;
+
 import com.inventory.management.exception.InvalidSalesOperationException;
 import com.inventory.management.exception.SalesInvoiceNotFoundException;
+
 import com.inventory.management.repository.CustomerCreditTransactionRepository;
 import com.inventory.management.repository.PaymentRepository;
 import com.inventory.management.repository.SalesInvoiceRepository;
 import com.inventory.management.repository.SalesRepository;
+
 import com.inventory.management.util.BusinessCodeGenerator;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class SalesInvoiceService {
@@ -51,9 +58,14 @@ public class SalesInvoiceService {
         this.salesInvoiceRepository = salesInvoiceRepository;
         this.salesRepository = salesRepository;
         this.paymentRepository = paymentRepository;
-        this.customerCreditTransactionRepository = customerCreditTransactionRepository;
+        this.customerCreditTransactionRepository =
+                customerCreditTransactionRepository;
         this.businessCodeGenerator = businessCodeGenerator;
     }
+
+    // ========================================
+    // CREATE INVOICE
+    // ========================================
 
     @Transactional
     public SalesInvoiceResponse createInvoiceFromSales(Long salesId) {
@@ -82,6 +94,7 @@ public class SalesInvoiceService {
         invoice.setInvoiceNumber(
                 businessCodeGenerator.nextCode("SALES_INVOICE", "SINV")
         );
+
         invoice.setSales(sales);
         invoice.setTotalAmount(sales.getTotalAmount());
         invoice.setStatus(SalesInvoiceStatus.UNPAID);
@@ -103,6 +116,7 @@ public class SalesInvoiceService {
 
             if (productCode == null || productCode.isBlank()
                     || productName == null || productName.isBlank()) {
+
                 productCode = salesItem.getProduct().getProductCode();
                 productName = salesItem.getProduct().getProductName();
             }
@@ -119,18 +133,59 @@ public class SalesInvoiceService {
 
         invoice.setItems(invoiceItems);
 
-        SalesInvoice savedInvoice = salesInvoiceRepository.save(invoice);
+        SalesInvoice savedInvoice =
+                salesInvoiceRepository.save(invoice);
 
         return convertToResponse(savedInvoice);
     }
 
+    // ========================================
+    // GET ALL INVOICES - OPTIMIZED
+    // ========================================
+
     @Transactional(readOnly = true)
     public List<SalesInvoiceResponse> getAllInvoices() {
-        return salesInvoiceRepository.findAll()
-                .stream()
-                .map(this::convertToResponse)
+
+        List<SalesInvoice> invoices =
+                salesInvoiceRepository.findAllWithDetails();
+
+        if (invoices.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> invoiceIds = invoices.stream()
+                .map(SalesInvoice::getId)
+                .toList();
+
+        // Only two aggregate queries for all invoice payments and credits.
+        Map<Long, BigDecimal> paidAmounts =
+                toAmountMap(
+                        paymentRepository.getSalesInvoicePaymentTotals(
+                                invoiceIds
+                        )
+                );
+
+        Map<Long, BigDecimal> creditAmounts =
+                toAmountMap(
+                        customerCreditTransactionRepository
+                                .getSalesInvoiceCreditTotals(
+                                        invoiceIds,
+                                        SALES_CREDIT_TYPES
+                                )
+                );
+
+        return invoices.stream()
+                .map(invoice -> convertToResponse(
+                        invoice,
+                        paidAmounts.getOrDefault(invoice.getId(), ZERO),
+                        creditAmounts.getOrDefault(invoice.getId(), ZERO)
+                ))
                 .toList();
     }
+
+    // ========================================
+    // GET ONE INVOICE
+    // ========================================
 
     @Transactional(readOnly = true)
     public SalesInvoiceResponse getInvoiceById(Long invoiceId) {
@@ -154,12 +209,15 @@ public class SalesInvoiceService {
         return convertToResponse(invoice);
     }
 
+    // ========================================
+    // SINGLE INVOICE TOTALS
+    // ========================================
+
     private BigDecimal getTotalPaid(Long invoiceId) {
 
-        BigDecimal totalPaid =
-                paymentRepository.getTotalSalesInvoicePayments(invoiceId);
-
-        return safeAmount(totalPaid);
+        return safeAmount(
+                paymentRepository.getTotalSalesInvoicePayments(invoiceId)
+        );
     }
 
     private BigDecimal getTotalCreditApplied(Long invoiceId) {
@@ -173,6 +231,91 @@ public class SalesInvoiceService {
 
         return safeAmount(totalCredit).max(ZERO);
     }
+
+    // ========================================
+    // RESPONSE CONVERSION
+    // ========================================
+
+    private SalesInvoiceResponse convertToResponse(
+            SalesInvoice invoice
+    ) {
+        return convertToResponse(
+                invoice,
+                getTotalPaid(invoice.getId()),
+                getTotalCreditApplied(invoice.getId())
+        );
+    }
+
+    private SalesInvoiceResponse convertToResponse(
+            SalesInvoice invoice,
+            BigDecimal paidAmount,
+            BigDecimal creditAmount
+    ) {
+
+        SalesInvoiceResponse response = new SalesInvoiceResponse();
+
+        response.setId(invoice.getId());
+        response.setInvoiceNumber(invoice.getInvoiceNumber());
+
+        response.setSalesId(invoice.getSales().getId());
+        response.setSalesNumber(invoice.getSales().getSalesNumber());
+
+        response.setInvoiceDate(invoice.getInvoiceDate());
+
+        response.setCustomerCode(invoice.getCustomerCode());
+        response.setCustomerName(invoice.getCustomerName());
+        response.setCustomerPhone(invoice.getCustomerPhone());
+        response.setCustomerEmail(invoice.getCustomerEmail());
+        response.setCustomerAddress(invoice.getCustomerAddress());
+
+        BigDecimal totalAmount = safeAmount(invoice.getTotalAmount());
+        BigDecimal totalPaid = safeAmount(paidAmount);
+        BigDecimal totalCreditApplied = safeAmount(creditAmount);
+
+        BigDecimal outstandingAmount = calculateOutstanding(
+                totalAmount,
+                totalPaid,
+                totalCreditApplied
+        );
+
+        SalesInvoiceStatus calculatedStatus = calculateStatus(
+                totalPaid,
+                totalCreditApplied,
+                outstandingAmount
+        );
+
+        response.setTotalAmount(totalAmount);
+        response.setTotalPaid(totalPaid);
+        response.setTotalCreditApplied(totalCreditApplied);
+        response.setOutstandingAmount(outstandingAmount);
+        response.setStatus(calculatedStatus);
+
+        List<SalesInvoiceItemResponse> itemResponses =
+                new ArrayList<>();
+
+        for (SalesInvoiceItem item : invoice.getItems()) {
+
+            SalesInvoiceItemResponse itemResponse =
+                    new SalesInvoiceItemResponse();
+
+            itemResponse.setId(item.getId());
+            itemResponse.setProductCode(item.getProductCode());
+            itemResponse.setProductName(item.getProductName());
+            itemResponse.setQuantity(item.getQuantity());
+            itemResponse.setUnitPrice(item.getUnitPrice());
+            itemResponse.setSubtotal(item.getSubtotal());
+
+            itemResponses.add(itemResponse);
+        }
+
+        response.setItems(itemResponses);
+
+        return response;
+    }
+
+    // ========================================
+    // STATUS CALCULATION
+    // ========================================
 
     private BigDecimal calculateOutstanding(
             BigDecimal totalAmount,
@@ -190,6 +333,7 @@ public class SalesInvoiceService {
             BigDecimal totalCreditApplied,
             BigDecimal outstanding
     ) {
+
         boolean hasPayment = totalPaid.compareTo(ZERO) > 0;
         boolean hasCredit = totalCreditApplied.compareTo(ZERO) > 0;
         boolean fullySettled = outstanding.compareTo(ZERO) <= 0;
@@ -222,69 +366,45 @@ public class SalesInvoiceService {
         return SalesInvoiceStatus.UNPAID;
     }
 
-    private BigDecimal safeAmount(BigDecimal amount) {
-        return amount != null ? amount : ZERO;
-    }
+    // ========================================
+    // AGGREGATE RESULT CONVERSION
+    // ========================================
 
-    private SalesInvoiceResponse convertToResponse(SalesInvoice invoice) {
+    private Map<Long, BigDecimal> toAmountMap(
+            List<Object[]> rows
+    ) {
 
-        SalesInvoiceResponse response = new SalesInvoiceResponse();
+        Map<Long, BigDecimal> result = new HashMap<>();
 
-        response.setId(invoice.getId());
-        response.setInvoiceNumber(invoice.getInvoiceNumber());
+        for (Object[] row : rows) {
 
-        response.setSalesId(invoice.getSales().getId());
-        response.setSalesNumber(invoice.getSales().getSalesNumber());
+            if (row == null || row.length < 2 || row[0] == null) {
+                continue;
+            }
 
-        response.setInvoiceDate(invoice.getInvoiceDate());
+            Long id = ((Number) row[0]).longValue();
+            BigDecimal amount = toBigDecimal(row[1]);
 
-        response.setCustomerCode(invoice.getCustomerCode());
-        response.setCustomerName(invoice.getCustomerName());
-        response.setCustomerPhone(invoice.getCustomerPhone());
-        response.setCustomerEmail(invoice.getCustomerEmail());
-        response.setCustomerAddress(invoice.getCustomerAddress());
-
-        BigDecimal totalAmount = safeAmount(invoice.getTotalAmount());
-        BigDecimal totalPaid = getTotalPaid(invoice.getId());
-        BigDecimal totalCreditApplied = getTotalCreditApplied(invoice.getId());
-
-        BigDecimal outstandingAmount = calculateOutstanding(
-                totalAmount,
-                totalPaid,
-                totalCreditApplied
-        );
-
-        SalesInvoiceStatus calculatedStatus = calculateStatus(
-                totalPaid,
-                totalCreditApplied,
-                outstandingAmount
-        );
-
-        response.setTotalAmount(totalAmount);
-        response.setTotalPaid(totalPaid);
-        response.setTotalCreditApplied(totalCreditApplied);
-        response.setOutstandingAmount(outstandingAmount);
-        response.setStatus(calculatedStatus);
-
-        List<SalesInvoiceItemResponse> itemResponses = new ArrayList<>();
-
-        for (SalesInvoiceItem item : invoice.getItems()) {
-
-            SalesInvoiceItemResponse itemResponse =
-                    new SalesInvoiceItemResponse();
-
-            itemResponse.setId(item.getId());
-            itemResponse.setProductCode(item.getProductCode());
-            itemResponse.setProductName(item.getProductName());
-            itemResponse.setQuantity(item.getQuantity());
-            itemResponse.setUnitPrice(item.getUnitPrice());
-            itemResponse.setSubtotal(item.getSubtotal());
-
-            itemResponses.add(itemResponse);
+            result.put(id, amount);
         }
 
-        response.setItems(itemResponses);
+        return result;
+    }
 
-        return response;
+    private BigDecimal toBigDecimal(Object value) {
+
+        if (value == null) {
+            return ZERO;
+        }
+
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
+
+        return new BigDecimal(value.toString());
+    }
+
+    private BigDecimal safeAmount(BigDecimal amount) {
+        return amount != null ? amount : ZERO;
     }
 }

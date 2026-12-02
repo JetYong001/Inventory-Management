@@ -2,21 +2,25 @@ package com.inventory.management.service;
 
 import com.inventory.management.dto.response.PurchaseInvoiceItemResponse;
 import com.inventory.management.dto.response.PurchaseInvoiceResponse;
+
 import com.inventory.management.entity.Purchase;
 import com.inventory.management.entity.PurchaseInvoice;
 import com.inventory.management.entity.PurchaseInvoiceItem;
 import com.inventory.management.entity.PurchaseItem;
 import com.inventory.management.entity.Supplier;
-import com.inventory.management.entity.SupplierCreditTransaction;
+
 import com.inventory.management.enums.PurchaseInvoiceStatus;
 import com.inventory.management.enums.PurchaseStatus;
 import com.inventory.management.enums.SupplierCreditTransactionType;
+
 import com.inventory.management.exception.InvalidPurchaseOperationException;
 import com.inventory.management.exception.PurchaseNotFoundException;
+
 import com.inventory.management.repository.PaymentRepository;
 import com.inventory.management.repository.PurchaseInvoiceRepository;
 import com.inventory.management.repository.PurchaseRepository;
 import com.inventory.management.repository.SupplierCreditTransactionRepository;
+
 import com.inventory.management.util.BusinessCodeGenerator;
 
 import org.springframework.stereotype.Service;
@@ -24,11 +28,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @Transactional
 public class PurchaseInvoiceService {
+
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+
+    private static final SupplierCreditTransactionType APPLIED =
+            SupplierCreditTransactionType.CREDIT_APPLIED;
+
+    private static final SupplierCreditTransactionType REVERSED =
+            SupplierCreditTransactionType.CREDIT_APPLICATION_REVERSED;
+
+    private static final List<SupplierCreditTransactionType> CREDIT_TYPES =
+            List.of(APPLIED, REVERSED);
 
     private final PurchaseInvoiceRepository purchaseInvoiceRepository;
     private final PurchaseRepository purchaseRepository;
@@ -41,16 +58,23 @@ public class PurchaseInvoiceService {
             PurchaseRepository purchaseRepository,
             PaymentRepository paymentRepository,
             SupplierCreditTransactionRepository supplierCreditTransactionRepository,
-            BusinessCodeGenerator businessCodeGenerator) {
-
+            BusinessCodeGenerator businessCodeGenerator
+    ) {
         this.purchaseInvoiceRepository = purchaseInvoiceRepository;
         this.purchaseRepository = purchaseRepository;
         this.paymentRepository = paymentRepository;
-        this.supplierCreditTransactionRepository = supplierCreditTransactionRepository;
+        this.supplierCreditTransactionRepository =
+                supplierCreditTransactionRepository;
         this.businessCodeGenerator = businessCodeGenerator;
     }
 
-    public PurchaseInvoiceResponse createInvoiceFromPurchase(Long purchaseId) {
+    // ========================================
+    // CREATE PURCHASE INVOICE
+    // ========================================
+
+    public PurchaseInvoiceResponse createInvoiceFromPurchase(
+            Long purchaseId
+    ) {
 
         Purchase purchase = purchaseRepository.findByIdForUpdate(purchaseId)
                 .orElseThrow(() -> new PurchaseNotFoundException(
@@ -74,7 +98,10 @@ public class PurchaseInvoiceService {
         PurchaseInvoice invoice = new PurchaseInvoice();
 
         invoice.setInvoiceNumber(
-                businessCodeGenerator.nextCode("PURCHASE_INVOICE", "PINV")
+                businessCodeGenerator.nextCode(
+                        "PURCHASE_INVOICE",
+                        "PINV"
+                )
         );
 
         invoice.setPurchase(purchase);
@@ -92,18 +119,25 @@ public class PurchaseInvoiceService {
 
         for (PurchaseItem purchaseItem : purchase.getItems()) {
 
-            PurchaseInvoiceItem invoiceItem = new PurchaseInvoiceItem();
+            PurchaseInvoiceItem invoiceItem =
+                    new PurchaseInvoiceItem();
+
             invoiceItem.setInvoice(invoice);
 
-            String productCode = purchaseItem.getProductCodeSnapshot();
-            String productName = purchaseItem.getProductNameSnapshot();
+            String productCode =
+                    purchaseItem.getProductCodeSnapshot();
+
+            String productName =
+                    purchaseItem.getProductNameSnapshot();
 
             if (productCode == null || productCode.isBlank()) {
-                productCode = purchaseItem.getProduct().getProductCode();
+                productCode =
+                        purchaseItem.getProduct().getProductCode();
             }
 
             if (productName == null || productName.isBlank()) {
-                productName = purchaseItem.getProduct().getProductName();
+                productName =
+                        purchaseItem.getProduct().getProductName();
             }
 
             invoiceItem.setProductCode(productCode);
@@ -121,102 +155,264 @@ public class PurchaseInvoiceService {
         return convertToResponse(savedInvoice);
     }
 
+    // ========================================
+    // GET ALL PURCHASE INVOICES - OPTIMIZED
+    // ========================================
+
     @Transactional(readOnly = true)
     public List<PurchaseInvoiceResponse> getAllInvoices() {
 
-        return purchaseInvoiceRepository.findAll()
-                .stream()
-                .map(this::convertToResponse)
+        List<PurchaseInvoice> invoices =
+                purchaseInvoiceRepository.findAllWithDetails();
+
+        if (invoices.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> invoiceIds = invoices.stream()
+                .map(PurchaseInvoice::getId)
+                .toList();
+
+        Map<Long, BigDecimal> paidAmounts =
+                toAmountMap(
+                        paymentRepository.getPurchaseInvoicePaymentTotals(
+                                invoiceIds
+                        )
+                );
+
+        Map<Long, BigDecimal> creditAmounts =
+                toAmountMap(
+                        supplierCreditTransactionRepository
+                                .getPurchaseInvoiceCreditTotals(
+                                        invoiceIds,
+                                        APPLIED,
+                                        REVERSED,
+                                        CREDIT_TYPES
+                                )
+                );
+
+        return invoices.stream()
+                .map(invoice -> convertToResponse(
+                        invoice,
+                        paidAmounts.getOrDefault(invoice.getId(), ZERO),
+                        creditAmounts.getOrDefault(invoice.getId(), ZERO)
+                ))
                 .toList();
     }
+
+    // ========================================
+    // GET ONE PURCHASE INVOICE
+    // ========================================
 
     @Transactional(readOnly = true)
     public PurchaseInvoiceResponse getInvoiceById(Long invoiceId) {
 
-        PurchaseInvoice invoice = purchaseInvoiceRepository.findById(invoiceId)
-                .orElseThrow(() -> new InvalidPurchaseOperationException(
-                        "Purchase invoice not found with ID: " + invoiceId
-                ));
+        PurchaseInvoice invoice =
+                purchaseInvoiceRepository.findById(invoiceId)
+                        .orElseThrow(() ->
+                                new InvalidPurchaseOperationException(
+                                        "Purchase invoice not found with ID: "
+                                                + invoiceId
+                                )
+                        );
 
         return convertToResponse(invoice);
     }
 
     @Transactional(readOnly = true)
-    public PurchaseInvoiceResponse getInvoiceByPurchaseId(Long purchaseId) {
+    public PurchaseInvoiceResponse getInvoiceByPurchaseId(
+            Long purchaseId
+    ) {
 
         PurchaseInvoice invoice =
                 purchaseInvoiceRepository.findByPurchase_Id(purchaseId)
-                        .orElseThrow(() -> new InvalidPurchaseOperationException(
-                                "Purchase invoice not found for purchase ID: "
-                                        + purchaseId
-                        ));
+                        .orElseThrow(() ->
+                                new InvalidPurchaseOperationException(
+                                        "Purchase invoice not found for purchase ID: "
+                                                + purchaseId
+                                )
+                        );
 
         return convertToResponse(invoice);
     }
 
+    // ========================================
+    // SINGLE INVOICE CALCULATIONS
+    // ========================================
+
     private BigDecimal getTotalPaid(Long invoiceId) {
 
         BigDecimal totalPaid =
-                paymentRepository.getTotalPurchaseInvoicePayments(invoiceId);
+                paymentRepository.getTotalPurchaseInvoicePayments(
+                        invoiceId
+                );
 
-        return totalPaid != null ? totalPaid : BigDecimal.ZERO;
+        return safeAmount(totalPaid);
     }
 
     private BigDecimal getTotalCreditApplied(Long invoiceId) {
 
-        List<SupplierCreditTransaction> transactions =
+        List<SupplierCreditTransactionType> types = CREDIT_TYPES;
+
+        List<Object[]> rows =
                 supplierCreditTransactionRepository
-                        .findByPurchaseInvoice_IdOrderByCreatedAtDesc(invoiceId);
+                        .getPurchaseInvoiceCreditTotals(
+                                List.of(invoiceId),
+                                APPLIED,
+                                REVERSED,
+                                types
+                        );
 
-        BigDecimal totalApplied = BigDecimal.ZERO;
-        BigDecimal totalReversed = BigDecimal.ZERO;
-
-        for (SupplierCreditTransaction transaction : transactions) {
-
-            if (transaction.getAmount() == null) {
-                continue;
-            }
-
-            BigDecimal amount = transaction.getAmount().abs();
-
-            if (transaction.getTransactionType()
-                    == SupplierCreditTransactionType.CREDIT_APPLIED) {
-
-                totalApplied = totalApplied.add(amount);
-
-            } else if (transaction.getTransactionType()
-                    == SupplierCreditTransactionType.CREDIT_APPLICATION_REVERSED) {
-
-                totalReversed = totalReversed.add(amount);
-            }
+        if (rows.isEmpty()) {
+            return ZERO;
         }
 
-        BigDecimal netApplied = totalApplied.subtract(totalReversed);
-
-        return netApplied.max(BigDecimal.ZERO);
+        return toBigDecimal(rows.getFirst()[1]).max(ZERO);
     }
+
+    // ========================================
+    // RESPONSE CONVERSION
+    // ========================================
+
+    private PurchaseInvoiceResponse convertToResponse(
+            PurchaseInvoice invoice
+    ) {
+
+        return convertToResponse(
+                invoice,
+                getTotalPaid(invoice.getId()),
+                getTotalCreditApplied(invoice.getId())
+        );
+    }
+
+    private PurchaseInvoiceResponse convertToResponse(
+            PurchaseInvoice invoice,
+            BigDecimal paidAmount,
+            BigDecimal creditAmount
+    ) {
+
+        PurchaseInvoiceResponse response =
+                new PurchaseInvoiceResponse();
+
+        response.setId(invoice.getId());
+        response.setInvoiceNumber(invoice.getInvoiceNumber());
+
+        response.setPurchaseId(invoice.getPurchase().getId());
+
+        response.setPurchaseNumber(
+                invoice.getPurchase().getPurchaseNumber()
+        );
+
+        response.setInvoiceDate(invoice.getInvoiceDate());
+
+        response.setSupplierCode(invoice.getSupplierCode());
+        response.setSupplierName(invoice.getSupplierName());
+        response.setSupplierContactPerson(
+                invoice.getSupplierContactPerson()
+        );
+        response.setSupplierPhone(invoice.getSupplierPhone());
+        response.setSupplierEmail(invoice.getSupplierEmail());
+        response.setSupplierAddress(invoice.getSupplierAddress());
+
+        BigDecimal totalAmount =
+                safeAmount(invoice.getTotalAmount());
+
+        BigDecimal totalPaid =
+                safeAmount(paidAmount);
+
+        BigDecimal totalCreditApplied =
+                safeAmount(creditAmount);
+
+        BigDecimal outstandingAmount =
+                calculateOutstanding(
+                        totalAmount,
+                        totalPaid,
+                        totalCreditApplied
+                );
+
+        PurchaseInvoiceStatus calculatedStatus =
+                calculateStatus(
+                        totalAmount,
+                        totalPaid,
+                        totalCreditApplied,
+                        outstandingAmount
+                );
+
+        response.setTotalAmount(totalAmount);
+        response.setTotalPaid(totalPaid);
+        response.setTotalCreditApplied(totalCreditApplied);
+        response.setOutstandingAmount(outstandingAmount);
+        response.setStatus(calculatedStatus);
+
+        List<PurchaseInvoiceItemResponse> items =
+                invoice.getItems()
+                        .stream()
+                        .map(item -> {
+
+                            PurchaseInvoiceItemResponse itemResponse =
+                                    new PurchaseInvoiceItemResponse();
+
+                            itemResponse.setId(item.getId());
+                            itemResponse.setProductCode(
+                                    item.getProductCode()
+                            );
+                            itemResponse.setProductName(
+                                    item.getProductName()
+                            );
+                            itemResponse.setQuantity(
+                                    item.getQuantity()
+                            );
+                            itemResponse.setUnitCost(
+                                    item.getUnitCost()
+                            );
+                            itemResponse.setSubtotal(
+                                    item.getSubtotal()
+                            );
+
+                            return itemResponse;
+                        })
+                        .toList();
+
+        response.setItems(items);
+
+        return response;
+    }
+
+    // ========================================
+    // OUTSTANDING CALCULATION
+    // ========================================
 
     private BigDecimal calculateOutstanding(
             BigDecimal totalAmount,
             BigDecimal totalPaid,
-            BigDecimal totalCreditApplied) {
+            BigDecimal totalCreditApplied
+    ) {
 
-        BigDecimal outstanding = totalAmount
-                .subtract(totalPaid)
-                .subtract(totalCreditApplied);
-
-        return outstanding.max(BigDecimal.ZERO);
+        return safeAmount(totalAmount)
+                .subtract(safeAmount(totalPaid))
+                .subtract(safeAmount(totalCreditApplied))
+                .max(ZERO);
     }
+
+    // ========================================
+    // STATUS CALCULATION
+    // ========================================
 
     private PurchaseInvoiceStatus calculateStatus(
             BigDecimal totalAmount,
             BigDecimal totalPaid,
             BigDecimal totalCreditApplied,
-            BigDecimal outstanding) {
+            BigDecimal outstanding
+    ) {
 
-        boolean hasPayment = totalPaid.compareTo(BigDecimal.ZERO) > 0;
-        boolean hasCredit = totalCreditApplied.compareTo(BigDecimal.ZERO) > 0;
-        boolean fullySettled = outstanding.compareTo(BigDecimal.ZERO) <= 0;
+        boolean hasPayment =
+                totalPaid.compareTo(ZERO) > 0;
+
+        boolean hasCredit =
+                totalCreditApplied.compareTo(ZERO) > 0;
+
+        boolean fullySettled =
+                outstanding.compareTo(ZERO) <= 0;
 
         if (fullySettled) {
 
@@ -246,75 +442,47 @@ public class PurchaseInvoiceService {
         return PurchaseInvoiceStatus.UNPAID;
     }
 
-    private PurchaseInvoiceResponse convertToResponse(
-            PurchaseInvoice invoice) {
+    // ========================================
+    // AGGREGATE RESULT CONVERSION
+    // ========================================
 
-        PurchaseInvoiceResponse response = new PurchaseInvoiceResponse();
+    private Map<Long, BigDecimal> toAmountMap(
+            List<Object[]> rows
+    ) {
 
-        response.setId(invoice.getId());
-        response.setInvoiceNumber(invoice.getInvoiceNumber());
+        Map<Long, BigDecimal> result = new HashMap<>();
 
-        response.setPurchaseId(invoice.getPurchase().getId());
-        response.setPurchaseNumber(
-                invoice.getPurchase().getPurchaseNumber()
-        );
+        for (Object[] row : rows) {
 
-        response.setInvoiceDate(invoice.getInvoiceDate());
+            if (row == null || row.length < 2 || row[0] == null) {
+                continue;
+            }
 
-        response.setSupplierCode(invoice.getSupplierCode());
-        response.setSupplierName(invoice.getSupplierName());
-        response.setSupplierContactPerson(
-                invoice.getSupplierContactPerson()
-        );
-        response.setSupplierPhone(invoice.getSupplierPhone());
-        response.setSupplierEmail(invoice.getSupplierEmail());
-        response.setSupplierAddress(invoice.getSupplierAddress());
+            Long id = ((Number) row[0]).longValue();
 
-        BigDecimal totalAmount = invoice.getTotalAmount();
-        BigDecimal totalPaid = getTotalPaid(invoice.getId());
-        BigDecimal totalCreditApplied =
-                getTotalCreditApplied(invoice.getId());
+            result.put(
+                    id,
+                    toBigDecimal(row[1])
+            );
+        }
 
-        BigDecimal outstandingAmount = calculateOutstanding(
-                totalAmount,
-                totalPaid,
-                totalCreditApplied
-        );
+        return result;
+    }
 
-        PurchaseInvoiceStatus calculatedStatus = calculateStatus(
-                totalAmount,
-                totalPaid,
-                totalCreditApplied,
-                outstandingAmount
-        );
+    private BigDecimal toBigDecimal(Object value) {
 
-        response.setTotalAmount(totalAmount);
-        response.setTotalPaid(totalPaid);
-        response.setTotalCreditApplied(totalCreditApplied);
-        response.setOutstandingAmount(outstandingAmount);
-        response.setStatus(calculatedStatus);
+        if (value == null) {
+            return ZERO;
+        }
 
-        List<PurchaseInvoiceItemResponse> items =
-                invoice.getItems()
-                        .stream()
-                        .map(item -> {
+        if (value instanceof BigDecimal decimal) {
+            return decimal;
+        }
 
-                            PurchaseInvoiceItemResponse itemResponse =
-                                    new PurchaseInvoiceItemResponse();
+        return new BigDecimal(value.toString());
+    }
 
-                            itemResponse.setId(item.getId());
-                            itemResponse.setProductCode(item.getProductCode());
-                            itemResponse.setProductName(item.getProductName());
-                            itemResponse.setQuantity(item.getQuantity());
-                            itemResponse.setUnitCost(item.getUnitCost());
-                            itemResponse.setSubtotal(item.getSubtotal());
-
-                            return itemResponse;
-                        })
-                        .toList();
-
-        response.setItems(items);
-
-        return response;
+    private BigDecimal safeAmount(BigDecimal amount) {
+        return amount != null ? amount : ZERO;
     }
 }
