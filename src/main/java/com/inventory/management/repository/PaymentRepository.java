@@ -1,6 +1,8 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.Payment;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -30,10 +32,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findAllByOrderByPaymentDateDesc();
 
-    // ========================================
-    // SINGLE INVOICE TOTALS
-    // ========================================
-
     @Query("""
             SELECT COALESCE(SUM(p.amount), 0)
             FROM Payment p
@@ -52,11 +50,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             @Param("invoiceId") Long invoiceId
     );
 
-    // ========================================
-    // BATCH SALES INVOICE TOTALS
-    // One query for all invoice IDs.
-    // ========================================
-
     @Query("""
             SELECT
                 p.salesInvoice.id,
@@ -68,10 +61,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Object[]> getSalesInvoicePaymentTotals(
             @Param("invoiceIds") Collection<Long> invoiceIds
     );
-
-    // ========================================
-    // BATCH PURCHASE INVOICE TOTALS
-    // ========================================
 
     @Query("""
             SELECT

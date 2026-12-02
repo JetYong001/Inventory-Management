@@ -1,3 +1,4 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.PurchaseInvoice;
@@ -26,22 +27,15 @@ public interface PurchaseInvoiceRepository
 
     Optional<PurchaseInvoice> findByInvoiceNumber(String invoiceNumber);
 
-    @Query(
-            value = """
-                    SELECT *
-                    FROM purchase_invoices
-                    WHERE id = :id
-                    FOR UPDATE
-                    """,
-            nativeQuery = true
-    )
+    // No SELECT FOR UPDATE
+    @Query("""
+            SELECT invoice
+            FROM PurchaseInvoice invoice
+            WHERE invoice.id = :id
+            """)
     Optional<PurchaseInvoice> findByIdForUpdate(
             @Param("id") Long id
     );
-
-    // ========================================
-    // LOAD INVOICES WITH REQUIRED DETAILS
-    // ========================================
 
     @EntityGraph(attributePaths = {
             "purchase",

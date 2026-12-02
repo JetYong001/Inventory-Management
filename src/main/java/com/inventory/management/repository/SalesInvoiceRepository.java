@@ -1,3 +1,4 @@
+
 package com.inventory.management.repository;
 
 import com.inventory.management.entity.SalesInvoice;
@@ -26,23 +27,15 @@ public interface SalesInvoiceRepository
 
     Optional<SalesInvoice> findByInvoiceNumber(String invoiceNumber);
 
-    @Query(
-            value = """
-                    SELECT *
-                    FROM sales_invoices
-                    WHERE id = :id
-                    FOR UPDATE
-                    """,
-            nativeQuery = true
-    )
+    // No SELECT FOR UPDATE
+    @Query("""
+            SELECT invoice
+            FROM SalesInvoice invoice
+            WHERE invoice.id = :id
+            """)
     Optional<SalesInvoice> findByIdForUpdate(
             @Param("id") Long id
     );
-
-    // ========================================
-    // LOAD INVOICES WITH REQUIRED DETAILS
-    // Avoid lazy loading for each invoice item.
-    // ========================================
 
     @EntityGraph(attributePaths = {
             "sales",
