@@ -404,7 +404,7 @@ public class SecurityConfig {
         CorsConfiguration configuration = new CorsConfiguration();
 
         configuration.setAllowedOrigins(List.of(
-                "https://smartstock.hostless.site",
+                "https://smartstockweb.hostless.site",
                 "http://localhost:8080",
                 "http://127.0.0.1:8080"
         ));
