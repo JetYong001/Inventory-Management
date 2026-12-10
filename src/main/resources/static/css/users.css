@@ -822,3 +822,8 @@
         transition: none !important;
     }
 }
+
+/* Ensure password fields are hidden in Edit User mode */
+.password-field[hidden] {
+    display: none !important;
+}

@@ -8,11 +8,18 @@
 
     window.__SMARTSTOCK_AUTH_STARTED__ = true;
 
-    const BACKEND_BASE_URL =
+   let BACKEND_BASE_URL;
+    if (
         window.location.hostname === "localhost" ||
         window.location.hostname === "127.0.0.1"
-            ? window.location.origin
-            : "https://smartstock.hostless.app";
+    ) {
+        // Localhost → Local Spring Boot + Local MySQL
+        BACKEND_BASE_URL = "http://localhost:8080";
+    } else {
+        // Online → Hostless Backend + TiDB Cloud
+        BACKEND_BASE_URL = "https://smartstock.hostless.app";
+    }
+
     const BACKEND_ORIGIN = new URL(BACKEND_BASE_URL).origin;
 
     const originalFetch = window.fetch.bind(window);

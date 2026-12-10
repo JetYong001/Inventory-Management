@@ -629,13 +629,10 @@
 
     function updateCreatePermission() {
 
-        const allowed = activeType === "SALES"
-            ? canCreateSalesInvoice
-            : canCreatePurchaseInvoice;
-
+        const allowed = activeType === "PURCHASE"
+            && canCreatePurchaseInvoice;
 
         el.createButton.hidden = !allowed;
-
         el.createButton.disabled = !allowed;
     }
 

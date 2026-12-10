@@ -853,6 +853,26 @@ async function savePartner(event) {
         return;
     }
 
+    // Validate phone number format
+    if (phone) {
+        const phoneDigits = phone.replace(/\D/g, "");
+
+        const validPhoneFormat = /^\+?[0-9 ()-]{7,30}$/.test(phone);
+
+        if (
+            !validPhoneFormat
+            || phoneDigits.length < 7
+            || phoneDigits.length > 15
+        ) {
+            showFormMessage(
+                "Invalid phone number. Enter 7–15 digits using only numbers, +, spaces, hyphens or parentheses."
+            );
+
+            elements.phone.focus();
+            return;
+        }
+    }
+
     if (
         email
         && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)

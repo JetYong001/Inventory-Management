@@ -1,10 +1,17 @@
 
 "use strict";
 
-const API_BASE_URL =   window.location.hostname === "localhost" ||
-window.location.hostname === "127.0.0.1"
-    ? window.location.origin
-    : "https://smartstock.hostless.app";
+let API_BASE_URL ;
+if (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1"
+) {
+  // Localhost → Local Spring Boot + Local MySQL
+  API_BASE_URL = "http://localhost:8080";
+} else {
+  // Online → Hostless Backend + TiDB Cloud
+  API_BASE_URL = "https://smartstock.hostless.app";
+}
 
 async function apiRequest(endpoint, options = {}) {
   const url = endpoint.startsWith("http")
