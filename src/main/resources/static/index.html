@@ -4,13 +4,326 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SmartStock</title>
-    <meta http-equiv="refresh" content="0;url=/login.html">
+    <meta name="theme-color" content="#0B2947">
+
+    <title>SmartStock | Loading</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100%;
+            height: 100vh;
+            overflow: hidden;
+            font-family: Inter, "Segoe UI", Arial, sans-serif;
+            background: #0B2947;
+        }
+
+        .splash {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            background:
+                    radial-gradient(
+                            circle at 50% 45%,
+                            #164C81 0%,
+                            #102F50 45%,
+                            #071C31 100%
+                    );
+            animation: backgroundIn 1s ease both;
+        }
+
+        .glow {
+            position: absolute;
+            width: 340px;
+            height: 340px;
+            border-radius: 50%;
+            background: #1C67CE;
+            filter: blur(120px);
+            opacity: .25;
+            animation: glow 3s ease-in-out infinite alternate;
+        }
+
+        .logo-container {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            animation: logoEntrance 1s cubic-bezier(.2,.8,.2,1) both;
+        }
+
+        .brand-mark {
+            display: flex;
+            align-items: end;
+            gap: 5px;
+            height: 52px;
+        }
+
+        .brand-mark span {
+            display: block;
+            width: 11px;
+            border-radius: 4px;
+            background: #78C2FF;
+            transform-origin: bottom;
+            animation: barPulse 1.2s ease-in-out infinite;
+            box-shadow: 0 0 18px #78C2FF55;
+        }
+
+        .brand-mark span:nth-child(1) {
+            height: 23px;
+        }
+
+        .brand-mark span:nth-child(2) {
+            height: 37px;
+            animation-delay: .15s;
+        }
+
+        .brand-mark span:nth-child(3) {
+            height: 52px;
+            animation-delay: .3s;
+        }
+
+        .brand-name {
+            color: white;
+            font-size: clamp(38px, 7vw, 58px);
+            font-weight: 800;
+            letter-spacing: -2px;
+        }
+
+        .brand-name span {
+            color: #82C3FF;
+        }
+
+        .subtitle {
+            position: relative;
+            z-index: 2;
+            margin-top: 24px;
+            color: #D2E5F7;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 4px;
+            animation: fadeUp .9s .35s both;
+        }
+
+        .tagline {
+            position: relative;
+            z-index: 2;
+            margin-top: 12px;
+            color: #8BAAC8;
+            font-size: 12px;
+            letter-spacing: 1px;
+            animation: fadeUp .9s .5s both;
+        }
+
+        .loader {
+            position: relative;
+            z-index: 2;
+            width: 180px;
+            height: 3px;
+            margin-top: 48px;
+            overflow: hidden;
+            border-radius: 20px;
+            background: #FFFFFF20;
+            animation: fadeUp .8s .6s both;
+        }
+
+        .loader::after {
+            content: "";
+            position: absolute;
+            width: 45%;
+            height: 100%;
+            border-radius: 20px;
+            background: linear-gradient(
+                    90deg,
+                    #78C2FF,
+                    #FFFFFF,
+                    #78C2FF
+            );
+            animation: loading 1.4s ease-in-out infinite;
+        }
+
+        .loading-text {
+            position: relative;
+            z-index: 2;
+            margin-top: 17px;
+            color: #AFC8E0;
+            font-size: 10px;
+            letter-spacing: 2px;
+            animation: fadeIn 1s .7s both;
+        }
+
+        .footer {
+            position: absolute;
+            bottom: 30px;
+            color: #FFFFFF55;
+            font-size: 11px;
+            letter-spacing: 1px;
+        }
+
+        @keyframes backgroundIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes logoEntrance {
+            from {
+                opacity: 0;
+                transform: translateY(25px) scale(.85);
+                filter: blur(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+                filter: blur(0);
+            }
+        }
+
+        @keyframes fadeUp {
+            from {
+                opacity: 0;
+                transform: translateY(15px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes barPulse {
+            0%, 100% { transform: scaleY(1); }
+            50% { transform: scaleY(.65); }
+        }
+
+        @keyframes glow {
+            from {
+                transform: scale(.8);
+                opacity: .15;
+            }
+            to {
+                transform: scale(1.2);
+                opacity: .35;
+            }
+        }
+
+        @keyframes loading {
+            from { left: -45%; }
+            to { left: 110%; }
+        }
+
+        .splash.exit {
+            animation: splashExit .55s ease forwards;
+        }
+
+        @keyframes splashExit {
+            to {
+                opacity: 0;
+                transform: scale(1.04);
+                visibility: hidden;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .brand-mark {
+                height: 42px;
+            }
+
+            .brand-mark span:nth-child(1) {
+                height: 19px;
+            }
+
+            .brand-mark span:nth-child(2) {
+                height: 30px;
+            }
+
+            .brand-mark span:nth-child(3) {
+                height: 42px;
+            }
+
+            .subtitle {
+                font-size: 10px;
+                letter-spacing: 3px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: .01ms !important;
+                animation-iteration-count: 1 !important;
+            }
+        }
+    </style>
 </head>
+
 <body>
-<p>Redirecting to SmartStock...</p>
+
+<div class="splash" id="splash">
+
+    <div class="glow"></div>
+
+    <div class="logo-container">
+
+        <div class="brand-mark">
+            <span></span>
+            <span></span>
+            <span></span>
+        </div>
+
+        <div class="brand-name">
+            Smart<span>Stock</span>
+        </div>
+
+    </div>
+
+    <div class="subtitle">
+        INVENTORY MANAGEMENT
+    </div>
+
+    <div class="tagline">
+        Your inventory, always in view.
+    </div>
+
+    <div class="loader"></div>
+
+    <div class="loading-text">
+        INITIALIZING WORKSPACE...
+    </div>
+
+    <div class="footer">
+        © 2026 SmartStock
+    </div>
+
+</div>
+
 <script>
-    window.location.replace("/login.html");
+    window.addEventListener("load", function () {
+
+        setTimeout(function () {
+
+            const splash = document.getElementById("splash");
+
+            splash.classList.add("exit");
+
+            setTimeout(function () {
+                window.location.replace("/login.html");
+            }, 550);
+
+        }, 2200);
+
+    });
 </script>
+
 </body>
 </html>

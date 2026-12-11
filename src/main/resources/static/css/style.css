@@ -818,3 +818,353 @@ legend {
   stroke-width: 2;
   fill: none;
 }
+
+/* ========================================
+   SMARTSTOCK LOGIN - DYNAMIC EXPERIENCE
+======================================== */
+
+.login-page .brand-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+
+  background:
+          radial-gradient(
+                  circle at 15% 20%,
+                  rgba(85, 175, 255, 0.42),
+                  transparent 38%
+          ),
+          radial-gradient(
+                  circle at 85% 75%,
+                  rgba(20, 115, 225, 0.42),
+                  transparent 42%
+          ),
+          linear-gradient(
+                  135deg,
+                  #071c31,
+                  #123e68,
+                  #164c81,
+                  #0c3155
+          );
+
+  background-size: 180% 180%, 180% 180%, 100% 100%;
+
+  animation: loginBackgroundFlow 9s ease-in-out infinite alternate;
+}
+
+@keyframes loginBackgroundFlow {
+  0% {
+    background-position: 0% 0%, 100% 100%, center;
+  }
+
+  50% {
+    background-position: 100% 65%, 0% 20%, center;
+  }
+
+  100% {
+    background-position: 30% 100%, 80% 0%, center;
+  }
+}
+
+
+/* ========================================
+   LARGE MOVING LIGHT RINGS
+======================================== */
+
+.login-page .brand-panel::before {
+  width: 540px;
+  height: 540px;
+
+  right: -260px;
+  top: 8%;
+
+  border: 1px solid rgba(145, 210, 255, 0.42);
+
+  box-shadow:
+          0 0 35px rgba(86, 177, 255, 0.18),
+          0 0 90px rgba(86, 177, 255, 0.12),
+          inset 0 0 55px rgba(86, 177, 255, 0.10);
+
+  animation: loginRingOne 7s ease-in-out infinite alternate;
+}
+
+.login-page .brand-panel::after {
+  width: 760px;
+  height: 760px;
+
+  left: -510px;
+  bottom: -350px;
+
+  border: 1px solid rgba(126, 193, 255, 0.32);
+
+  box-shadow:
+          0 0 45px rgba(68, 155, 255, 0.16),
+          0 0 110px rgba(68, 155, 255, 0.10),
+          inset 0 0 70px rgba(68, 155, 255, 0.08);
+
+  animation: loginRingTwo 9s ease-in-out infinite alternate;
+}
+
+@keyframes loginRingOne {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.9);
+    opacity: 0.45;
+  }
+
+  100% {
+    transform: translate3d(-85px, 75px, 0) rotate(18deg) scale(1.14);
+    opacity: 1;
+  }
+}
+
+@keyframes loginRingTwo {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1.12);
+    opacity: 0.35;
+  }
+
+  100% {
+    transform: translate3d(100px, -80px, 0) rotate(-16deg) scale(0.9);
+    opacity: 0.9;
+  }
+}
+
+
+/* ========================================
+   BRAND LOGO
+======================================== */
+
+.login-page .brand {
+  animation: loginBrandEnter 1s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+.login-page .brand-mark i {
+  transform-origin: bottom;
+
+  animation: loginLogoPulse 1.25s ease-in-out infinite;
+  filter: drop-shadow(0 0 9px rgba(120, 194, 255, 0.7));
+}
+
+.login-page .brand-mark i:nth-child(1) {
+  animation-delay: 0s;
+}
+
+.login-page .brand-mark i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.login-page .brand-mark i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes loginBrandEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-35px);
+    filter: blur(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes loginLogoPulse {
+  0%, 100% {
+    transform: scaleY(1);
+    filter: drop-shadow(0 0 4px rgba(120, 194, 255, 0.4));
+  }
+
+  50% {
+    transform: scaleY(0.45);
+    filter: drop-shadow(0 0 16px rgba(120, 194, 255, 0.95));
+  }
+}
+
+
+/* ========================================
+   MAIN TEXT ENTRANCE
+======================================== */
+
+.login-page .brand-copy {
+  animation: loginCopyEnter 1.1s cubic-bezier(.16, 1, .3, 1) .2s both;
+}
+
+@keyframes loginCopyEnter {
+  from {
+    opacity: 0;
+    transform: translateY(55px);
+    filter: blur(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+.login-page .brand-copy h1 {
+  animation: loginHeadingReveal 1s ease .5s both;
+}
+
+@keyframes loginHeadingReveal {
+  from {
+    opacity: 0;
+    transform: translateX(-25px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+
+/* ========================================
+   FEATURE ITEMS - STAGGERED ENTRANCE
+======================================== */
+
+.login-page .feature-item {
+  opacity: 0;
+
+  animation: loginFeatureEnter .85s cubic-bezier(.16, 1, .3, 1) forwards;
+}
+
+.login-page .feature-item:nth-child(1) {
+  animation-delay: .65s;
+}
+
+.login-page .feature-item:nth-child(2) {
+  animation-delay: .85s;
+}
+
+.login-page .feature-item:nth-child(3) {
+  animation-delay: 1.05s;
+}
+
+@keyframes loginFeatureEnter {
+  from {
+    opacity: 0;
+    transform: translateX(-55px);
+    filter: blur(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+    filter: blur(0);
+  }
+}
+
+.login-page .feature-item {
+  transition: transform .3s ease;
+}
+
+.login-page .feature-item:hover {
+  transform: translateX(12px);
+}
+
+.login-page .feature-icon {
+  transition:
+          transform .3s ease,
+          box-shadow .3s ease,
+          background .3s ease;
+}
+
+.login-page .feature-item:hover .feature-icon {
+  transform: scale(1.2) rotate(8deg);
+
+  background: rgba(127, 200, 255, 0.35);
+
+  box-shadow:
+          0 0 15px rgba(127, 200, 255, 0.55);
+}
+
+
+/* ========================================
+   FOOTER ENTRANCE
+======================================== */
+
+.login-page .panel-footer {
+  animation: loginFooterEnter .9s ease 1.3s both;
+}
+
+@keyframes loginFooterEnter {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+
+/* ========================================
+   FORM ENTRANCE
+======================================== */
+
+.login-page .form-container {
+  animation: loginFormEnter .95s cubic-bezier(.16, 1, .3, 1) .25s both;
+}
+
+@keyframes loginFormEnter {
+  from {
+    opacity: 0;
+    transform: translateY(45px) scale(0.97);
+    filter: blur(7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+
+/* ========================================
+   LOGIN BUTTON
+======================================== */
+
+.login-page .primary-button span {
+  display: inline-block;
+  transition: transform .3s ease;
+}
+
+.login-page .primary-button:hover span {
+  transform: translateX(8px);
+}
+
+
+/* ========================================
+   REDUCED MOTION
+======================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .login-page *,
+  .login-page *::before,
+  .login-page *::after {
+    animation: none !important;
+    transition: none !important;
+    filter: none !important;
+  }
+}
+/* ========================================
+   FORGOT / RESET PASSWORD LEFT PANEL
+======================================== */
+
+.auth-layout--simple .brand-panel {
+  justify-content: space-between;
+}
+
+.auth-layout--simple .brand-copy {
+  margin: 0;
+}
+
+

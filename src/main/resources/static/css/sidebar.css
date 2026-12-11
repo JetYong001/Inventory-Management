@@ -1,7 +1,7 @@
-
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
 :root {
-  --sidebar-width: 232px;
-  --sidebar-collapsed-width: 76px;
+  --sidebar-width: 235px;
+  --sidebar-collapsed-width: 75px;
   --sidebar-background-start: #0f355a;
   --sidebar-background-end: #164f83;
   --sidebar-active: #246fd9;
@@ -26,6 +26,9 @@
           var(--sidebar-background-start),
           var(--sidebar-background-end)
   );
+
+  font-family: "DM Sans", Inter, "Segoe UI", sans-serif;
+
   z-index: 100;
   transition:
           width 0.25s ease,
@@ -48,6 +51,7 @@
 .sidebar-brand {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 10px;
   min-width: 0;
   color: #fff;
@@ -61,8 +65,10 @@
 }
 
 .sidebar-brand-text {
-  overflow: hidden;
-  font-size: 23px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  overflow: visible;
+  font-size: 20px;
   font-weight: 750;
   letter-spacing: -0.8px;
 }
@@ -78,7 +84,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   width: 26px;
   height: 27px;
   flex: 0 0 26px;

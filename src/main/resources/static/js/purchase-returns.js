@@ -639,6 +639,7 @@
     }
 
 
+
     function getSelectedItems() {
 
         const inputs = elements.itemsBody.querySelectorAll(
@@ -649,9 +650,15 @@
 
         inputs.forEach(input => {
 
-            const quantity = Number(input.value || 0);
+            const rawValue = input.value.trim();
 
-            if (quantity <= 0) return;
+            if (rawValue === "") return;
+
+            const quantity = Number(rawValue);
+
+            if (!Number.isFinite(quantity) || quantity <= 0) {
+                return;
+            }
 
             result.push({
                 purchaseItemId: Number(input.dataset.purchaseItemId),
@@ -663,6 +670,40 @@
 
         return result;
     }
+
+    function validatePurchaseReturnQuantities() {
+
+        const inputs = elements.itemsBody.querySelectorAll(
+            ".return-quantity"
+        );
+
+        for (const input of inputs) {
+
+            const rawValue = input.value.trim();
+
+            if (rawValue === "") continue;
+
+            const quantity = Number(rawValue);
+            const maximum = Number(input.dataset.remaining);
+
+            if (
+                !Number.isFinite(quantity) ||
+                quantity < 0 ||
+                !Number.isInteger(quantity)
+            ) {
+                return "Return quantity must be a non-negative whole number.";
+            }
+
+            if (quantity > maximum) {
+                return `Return quantity cannot exceed the remaining received quantity of ${maximum}.`;
+            }
+        }
+
+        return null;
+    }
+
+
+
 
 
     function updateReturnTotal() {
@@ -784,6 +825,13 @@
 
         const reason = elements.reason.value.trim();
         const items = getSelectedItems();
+
+        const quantityError = validatePurchaseReturnQuantities();
+
+        if (quantityError) {
+            showFormMessage(quantityError);
+            return;
+        }
 
         if (!reason) {
             showFormMessage("Please enter a return reason.");
@@ -930,18 +978,7 @@
 
             if (!input) return;
 
-            const maximum = Number(input.dataset.remaining || 0);
-
-            let quantity = Number(input.value || 0);
-
-            if (quantity < 0) quantity = 0;
-            if (quantity > maximum) quantity = maximum;
-            if (!Number.isInteger(quantity)) {
-                quantity = Math.floor(quantity);
-            }
-
-            input.value = String(quantity);
-
+            // Keep the exact user input.
             updateReturnTotal();
         });
 

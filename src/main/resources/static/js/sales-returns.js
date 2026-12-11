@@ -549,7 +549,42 @@
     }
 
 
+    function validateReturnQuantities() {
+
+        const inputs = elements.returnItemsBody.querySelectorAll(
+            ".return-quantity"
+        );
+
+        for (const input of inputs) {
+
+            const rawValue = input.value.trim();
+
+            if (rawValue === "") continue;
+
+            const quantity = Number(rawValue);
+            const maximum = Number(input.dataset.remaining);
+
+            if (
+                !Number.isFinite(quantity) ||
+                quantity < 0 ||
+                !Number.isInteger(quantity)
+            ) {
+                return "Return quantity must be a non-negative whole number.";
+            }
+
+            if (quantity > maximum) {
+                return `Return quantity cannot exceed the remaining quantity of ${maximum}.`;
+            }
+        }
+
+        return null;
+    }
+
+
+
+
     function getSelectedReturnItems() {
+
         const inputs = elements.returnItemsBody.querySelectorAll(
             ".return-quantity"
         );
@@ -558,9 +593,13 @@
 
         inputs.forEach(input => {
 
-            const quantity = Number(input.value || 0);
+            const rawValue = input.value.trim();
 
-            if (quantity <= 0) {
+            if (rawValue === "") return;
+
+            const quantity = Number(rawValue);
+
+            if (!Number.isFinite(quantity) || quantity <= 0) {
                 return;
             }
 
@@ -574,6 +613,7 @@
 
         return selectedItems;
     }
+
 
 
     function updateReturnTotal() {
@@ -717,6 +757,13 @@
         const reason = elements.returnReason.value.trim();
         const selectedItems = getSelectedReturnItems();
 
+        const quantityError = validateReturnQuantities();
+
+        if (quantityError) {
+            showFormMessage(quantityError);
+            return;
+        }
+
         if (!reason) {
             showFormMessage("Please enter a return reason.");
             elements.returnReason.focus();
@@ -859,27 +906,9 @@
 
             const input = event.target.closest(".return-quantity");
 
-            if (!input) {
-                return;
-            }
+            if (!input) return;
 
-            const maximum = Number(input.dataset.remaining || 0);
-            let value = Number(input.value || 0);
-
-            if (value < 0) {
-                value = 0;
-            }
-
-            if (value > maximum) {
-                value = maximum;
-            }
-
-            if (!Number.isInteger(value)) {
-                value = Math.floor(value);
-            }
-
-            input.value = String(value);
-
+            // Do not modify the user's input.
             updateReturnTotal();
         });
 

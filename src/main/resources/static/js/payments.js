@@ -867,6 +867,7 @@
         }
     }
 
+
     function handleInvoiceSelection() {
         const invoiceId = Number(el.invoiceSelect.value);
 
@@ -875,6 +876,7 @@
             el.invoiceBalance.hidden = true;
             el.paymentAmount.value = "";
             el.paymentAmount.removeAttribute("max");
+            el.paymentAmount.setCustomValidity("");
             return;
         }
 
@@ -886,6 +888,7 @@
 
         if (!selectedInvoice) {
             el.invoiceBalance.hidden = true;
+            el.paymentAmount.setCustomValidity("");
             return;
         }
 
@@ -898,14 +901,17 @@
         el.invoiceTotal.textContent = money(total);
         el.invoiceOutstanding.textContent = money(outstanding);
 
+        // Keep the outstanding balance as the maximum.
+        // Do NOT automatically overwrite the user's payment amount.
         el.paymentAmount.max = outstanding.toFixed(2);
-        el.paymentAmount.value = outstanding.toFixed(2);
 
         validatePaymentAmount();
     }
 
+
     function validatePaymentAmount() {
-        const amount = Number(el.paymentAmount.value);
+        const amountText = el.paymentAmount.value.trim();
+        const amount = Number(amountText);
 
         const outstanding = Number(
             selectedInvoice?.outstandingAmount || 0
@@ -916,21 +922,27 @@
             return false;
         }
 
-        if (!Number.isFinite(amount) || amount <= 0) {
+        if (
+            amountText === "" ||
+            !Number.isFinite(amount) ||
+            amount <= 0
+        ) {
             el.paymentAmount.setCustomValidity(
                 "Payment amount must be greater than zero."
             );
             return false;
         }
 
-        if (amount > outstanding + 0.000001) {
+        if (amount > outstanding) {
             el.paymentAmount.setCustomValidity(
                 `Payment cannot exceed ${money(outstanding)}.`
             );
             return false;
         }
 
-        if (Math.round(amount * 100) !== amount * 100) {
+        const decimalPart = amountText.split(".")[1] || "";
+
+        if (decimalPart.length > 2) {
             el.paymentAmount.setCustomValidity(
                 "Payment amount can only have two decimal places."
             );
@@ -940,6 +952,7 @@
         el.paymentAmount.setCustomValidity("");
         return true;
     }
+
 
     async function submitPayment(event) {
         event.preventDefault();
@@ -975,7 +988,7 @@
         const amount = Number(el.paymentAmount.value);
 
         const request = {
-            amount: amount.toFixed(2),
+            amount: amount,
             paymentMethod: el.paymentMethod.value,
             paymentDate: el.paymentDate.value,
             referenceNumber:
