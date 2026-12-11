@@ -17,7 +17,7 @@
         BACKEND_BASE_URL = "http://localhost:8080";
     } else {
         // Online → Hostless Backend + TiDB Cloud
-        BACKEND_BASE_URL = "https://smartstock.hostless.app";
+        BACKEND_BASE_URL = "https://smartstockweb.hostless.app";
     }
 
     const BACKEND_ORIGIN = new URL(BACKEND_BASE_URL).origin;

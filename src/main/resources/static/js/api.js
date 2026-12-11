@@ -9,8 +9,8 @@ if (
   // Localhost → Local Spring Boot + Local MySQL
   API_BASE_URL = "http://localhost:8080";
 } else {
-  // Online → Hostless Backend + TiDB Cloud
-  API_BASE_URL = "https://smartstock.hostless.app";
+
+  API_BASE_URL = "https://smartstockweb.hostless.app";
 }
 
 async function apiRequest(endpoint, options = {}) {
