@@ -1,4 +1,3 @@
-
 "use strict";
 
 (() => {
@@ -156,8 +155,8 @@
     }
 
 
-
     async function loadPurchases(page = currentPage) {
+
         const params = new URLSearchParams({
             page: String(page),
             size: String(PAGE_SIZE),
@@ -188,7 +187,6 @@
     }
 
 
-
     async function loadSuppliers() {
 
         const result = await apiRequest(API.suppliers);
@@ -210,6 +208,7 @@
 
 
     async function loadPurchaseSummary() {
+
         const result = await apiRequest("/api/purchases/summary");
 
         if (!result || typeof result !== "object") {
@@ -220,7 +219,6 @@
 
         return result;
     }
-
 
 
     async function searchProducts(keyword) {
@@ -258,18 +256,18 @@
     );
 
 
-
     async function initializePurchases() {
+
         bindEvents();
         installServerPaginationControls();
 
         elements.tableBody.innerHTML = `
-        <tr>
-            <td colspan="8" class="table-loading">
-                Loading purchases...
-            </td>
-        </tr>
-    `;
+            <tr>
+                <td colspan="8" class="table-loading">
+                    Loading purchases...
+                </td>
+            </tr>
+        `;
 
         const results = await Promise.allSettled([
             loadPurchases(0),
@@ -278,26 +276,32 @@
         ]);
 
         if (results[0].status === "fulfilled") {
+
             purchases = results[0].value;
+
         } else {
+
             showPageMessage(
                 `Unable to load purchases: ${results[0].reason.message}`
             );
 
             elements.tableBody.innerHTML = `
-            <tr>
-                <td colspan="8" class="table-empty">
-                    Unable to load purchases.
-                </td>
-            </tr>
-        `;
+                <tr>
+                    <td colspan="8" class="table-empty">
+                        Unable to load purchases.
+                    </td>
+                </tr>
+            `;
 
             return;
         }
 
         if (results[1].status === "fulfilled") {
+
             suppliers = results[1].value;
+
         } else {
+
             suppliers = [];
 
             showPageMessage(
@@ -306,6 +310,7 @@
         }
 
         if (results[2].status === "rejected") {
+
             console.error(
                 "Purchase summary loading failed:",
                 results[2].reason
@@ -315,7 +320,6 @@
         updateSummary();
         renderPurchases();
     }
-
 
 
     /* ========================================
@@ -328,7 +332,6 @@
             openPurchaseModal();
         });
 
-
         elements.closePurchaseModal.addEventListener(
             "click",
             closePurchaseModal
@@ -339,7 +342,6 @@
             closePurchaseModal
         );
 
-
         elements.purchaseModal.addEventListener("click", event => {
 
             if (event.target.matches("[data-close-purchase]")) {
@@ -347,12 +349,10 @@
             }
         });
 
-
         elements.purchaseForm.addEventListener(
             "submit",
             savePurchase
         );
-
 
         elements.search.addEventListener("input", () => {
 
@@ -360,13 +360,11 @@
             renderPurchases();
         });
 
-
         elements.statusFilter.addEventListener("change", () => {
 
             currentPage = 0;
             renderPurchases();
         });
-
 
         elements.previousPage.addEventListener("click", () => {
 
@@ -375,7 +373,6 @@
                 renderPurchases();
             }
         });
-
 
         elements.nextPage.addEventListener("click", () => {
 
@@ -388,7 +385,6 @@
                 renderPurchases();
             }
         });
-
 
         elements.tableBody.addEventListener(
             "click",
@@ -405,14 +401,12 @@
             );
         });
 
-
         elements.supplierSearch.addEventListener("focus", () => {
 
             renderSupplierResults(
                 elements.supplierSearch.value
             );
         });
-
 
         elements.supplierResults.addEventListener("click", event => {
 
@@ -432,7 +426,6 @@
             }
         });
 
-
         elements.selectedSupplier.addEventListener("click", event => {
 
             if (event.target.closest("[data-clear-supplier]")) {
@@ -450,7 +443,6 @@
             );
         });
 
-
         elements.productSearch.addEventListener("focus", () => {
 
             if (elements.productSearch.value.trim()) {
@@ -459,7 +451,6 @@
                 );
             }
         });
-
 
         elements.productResults.addEventListener("click", event => {
 
@@ -477,7 +468,7 @@
 
         /* PURCHASE ITEM QUANTITY / UNIT COST */
 
-        elements.itemsBody.addEventListener("change", event => {
+        elements.itemsBody.addEventListener("input", event => {
 
             const input = event.target.closest("[data-item-field]");
 
@@ -485,30 +476,21 @@
 
             const index = Number(input.dataset.index);
             const field = input.dataset.itemField;
-
             const item = selectedItems[index];
 
             if (!item) return;
 
+            // Preserve exactly what the user entered.
             if (field === "quantity") {
-
-                item.quantity = Math.max(
-                    1,
-                    Math.floor(Number(input.value) || 1)
-                );
+                item.quantity = input.value;
             }
 
             if (field === "unitCost") {
-
-                item.unitCost = Math.max(
-                    0.01,
-                    Number(input.value) || 0.01
-                );
+                item.unitCost = input.value;
             }
 
-            renderPurchaseItems();
+            updatePurchaseTotal();
         });
-
 
         elements.itemsBody.addEventListener("click", event => {
 
@@ -539,7 +521,6 @@
             closeReceiveModal
         );
 
-
         elements.receiveModal.addEventListener("click", event => {
 
             if (event.target.matches("[data-close-receive]")) {
@@ -547,28 +528,15 @@
             }
         });
 
-
         elements.receiveForm.addEventListener(
             "submit",
             receiveGoods
         );
 
-
-        /*
-         * IMPORTANT:
-         * Restrict receiving quantity immediately during input.
-         * This also handles paste and spinner changes.
-         */
-
         elements.receiveItemsBody.addEventListener(
             "input",
             handleReceivingQuantityInput
         );
-
-
-        /*
-         * Final correction when the user leaves an input.
-         */
 
         elements.receiveItemsBody.addEventListener(
             "change",
@@ -587,7 +555,6 @@
             "click",
             closeDetailsModal
         );
-
 
         elements.detailsModal.addEventListener("click", event => {
 
@@ -643,114 +610,22 @@
     ======================================== */
 
     function handleReceivingQuantityInput(event) {
-
-        const input = event.target.closest(
-            "[data-receive-item-id]"
-        );
+        const input = event.target.closest("[data-receive-item-id]");
 
         if (!input) return;
 
-
-        const maximum = Math.max(
-            0,
-            Math.floor(Number(input.max) || 0)
-        );
-
-
-        /*
-         * Allow temporary empty input while editing.
-         */
-
-        if (input.value === "") {
-
-            receiveRequestKey = null;
-
-            return;
-        }
-
-
-        let quantity = Number(input.value);
-
-
-        if (!Number.isFinite(quantity)) {
-
-            input.value = "0";
-
-            receiveRequestKey = null;
-
-            return;
-        }
-
-
-        quantity = Math.floor(quantity);
-
-
-        if (quantity < 0) {
-            quantity = 0;
-        }
-
-
-        /*
-         * THE ACTUAL LIMIT:
-         * User cannot enter more than Remaining Quantity.
-         */
-
-        if (quantity > maximum) {
-
-            quantity = maximum;
-
-        }
-
-
-        input.value = String(quantity);
-
+        // Do not auto-correct the user's input.
         receiveRequestKey = null;
-
     }
 
 
     function handleReceivingQuantityChange(event) {
-
-        const input = event.target.closest(
-            "[data-receive-item-id]"
-        );
+        const input = event.target.closest("[data-receive-item-id]");
 
         if (!input) return;
 
-
-        const maximum = Math.max(
-            0,
-            Math.floor(Number(input.max) || 0)
-        );
-
-
-        if (input.value === "") {
-
-            input.value = "0";
-
-        }
-
-
-        let quantity = Number(input.value);
-
-
-        if (!Number.isFinite(quantity)) {
-            quantity = 0;
-        }
-
-
-        quantity = Math.floor(quantity);
-
-        quantity = Math.max(
-            0,
-            Math.min(quantity, maximum)
-        );
-
-
-        input.value = String(quantity);
-
+        // Do not auto-correct the user's input.
         receiveRequestKey = null;
-
     }
 
 
@@ -758,8 +633,8 @@
        SUMMARY
     ======================================== */
 
-
     function updateSummary() {
+
         const summary = updateSummary.data || {};
 
         elements.totalPurchases.textContent =
@@ -776,25 +651,21 @@
     }
 
 
-
     /* ========================================
        SEARCH AND FILTER
     ======================================== */
 
-
     function getFilteredPurchases() {
-        // Filtering is now handled by the backend.
         return purchases;
     }
-
 
 
     /* ========================================
        PURCHASE TABLE
     ======================================== */
 
-
     function renderPurchases() {
+
         const pagePurchases = getFilteredPurchases();
 
         const totalElements = loadPurchases.totalElements || 0;
@@ -805,14 +676,17 @@
             : currentPage * PAGE_SIZE + 1;
 
         if (pagePurchases.length === 0) {
+
             elements.tableBody.innerHTML = `
-            <tr>
-                <td colspan="8" class="table-empty">
-                    No purchases found.
-                </td>
-            </tr>
-        `;
+                <tr>
+                    <td colspan="8" class="table-empty">
+                        No purchases found.
+                    </td>
+                </tr>
+            `;
+
         } else {
+
             elements.tableBody.innerHTML = pagePurchases
                 .map(renderPurchaseRow)
                 .join("");
@@ -840,53 +714,40 @@
     }
 
 
-
     function renderPurchaseRow(purchase) {
 
         const items = purchase.items || [];
 
-
         const ordered = items.reduce(
             (total, item) => {
-
                 return total + Number(item.quantity || 0);
-
             },
             0
         );
-
 
         const received = items.reduce(
             (total, item) => {
-
                 return total + Number(item.receivedQuantity || 0);
-
             },
             0
         );
-
 
         const statusClass = getStatusClass(
             purchase.status
         );
 
-
         let actions = `
-
             <button class="table-action"
                     type="button"
                     data-action="view"
                     data-id="${purchase.id}">
                 View
             </button>
-
         `;
-
 
         if (purchase.status === "DRAFT") {
 
             actions += `
-
                 <button class="table-action"
                         type="button"
                         data-action="edit"
@@ -907,127 +768,85 @@
                         data-id="${purchase.id}">
                     Cancel
                 </button>
-
             `;
-
         }
-
 
         if (purchase.status === "PARTIALLY_RECEIVED") {
 
             actions += `
-
                 <button class="table-action receive"
                         type="button"
                         data-action="receive"
                         data-id="${purchase.id}">
                     Receive
                 </button>
-
             `;
-
         }
 
-
         return `
-
             <tr>
-
                 <td>
-
                     <div class="purchase-number">
-
                         <strong>
                             ${escapeHTML(purchase.purchaseNumber || "—")}
                         </strong>
-
                         <small>
                             ID: ${escapeHTML(purchase.id)}
                         </small>
-
                     </div>
-
                 </td>
 
-
                 <td>
-
                     <div class="supplier-cell">
-
                         <strong>
                             ${escapeHTML(purchase.supplierName || "—")}
                         </strong>
-
                         <small>
                             Supplier #${escapeHTML(purchase.supplierId || "—")}
                         </small>
-
                     </div>
-
                 </td>
 
-
                 <td>
-
                     <div class="purchase-item-cell">
-
                         <strong>
                             ${items.length} Products
                         </strong>
-
                         <small>
                             ${ordered} Units
                         </small>
-
                     </div>
-
                 </td>
 
-
                 <td>
-
                     <div class="receiving-progress">
-
                         <strong>
                             ${received} / ${ordered}
                         </strong>
-
                         <small>Units received</small>
-
                     </div>
-
                 </td>
-
 
                 <td>
                     ${formatDateTime(purchase.purchaseDate)}
                 </td>
 
-
                 <td class="amount-cell">
                     ${formatCurrency(purchase.totalAmount)}
                 </td>
 
-
                 <td>
-
                     <span class="status-badge ${statusClass}">
                         ${escapeHTML(formatStatus(purchase.status))}
                     </span>
-
                 </td>
 
-
                 <td>
-
                     <div class="purchase-actions">
                         ${actions}
                     </div>
-
                 </td>
-
             </tr>
-
         `;
     }
 
@@ -1042,11 +861,8 @@
 
         if (!button) return;
 
-
         const id = Number(button.dataset.id);
-
         const action = button.dataset.action;
-
 
         const purchase = purchases.find(
             item => Number(item.id) === id
@@ -1054,37 +870,26 @@
 
         if (!purchase) return;
 
-
         if (action === "view") {
-
             await openDetailsModal(purchase);
-
             return;
         }
-
 
         if (action === "edit") {
 
             if (purchase.status !== "DRAFT") return;
 
             await openPurchaseModal(purchase);
-
             return;
         }
-
 
         if (action === "receive") {
-
             await openReceiveModal(purchase);
-
             return;
         }
 
-
         if (action === "cancel") {
-
             await cancelPurchase(id);
-
         }
     }
 
@@ -1096,7 +901,6 @@
     async function openPurchaseModal(purchase = null) {
 
         if (isSaving) return;
-
 
         editingPurchaseId = purchase
             ? Number(purchase.id)
@@ -1114,10 +918,8 @@
 
         productSearchResults = [];
 
-
         elements.supplierSearch.disabled = false;
         elements.productSearch.disabled = false;
-
 
         if (purchase) {
 
@@ -1130,20 +932,17 @@
             elements.saveButton.textContent =
                 "Update Purchase";
 
-
             try {
 
                 const freshPurchase = await loadPurchaseById(
                     purchase.id
                 );
 
-
                 const supplier = suppliers.find(
                     item =>
                         Number(item.id) ===
                         Number(freshPurchase.supplierId)
                 );
-
 
                 selectedSupplier = supplier || {
 
@@ -1153,7 +952,6 @@
                     active: false
 
                 };
-
 
                 selectedItems = await Promise.all(
 
@@ -1168,9 +966,9 @@
                             );
 
                         } catch {
+
                             product = null;
                         }
-
 
                         return {
 
@@ -1191,11 +989,8 @@
                             active: product?.active === true
 
                         };
-
                     })
-
                 );
-
 
             } catch (error) {
 
@@ -1205,7 +1000,6 @@
 
                 return;
             }
-
 
         } else {
 
@@ -1217,26 +1011,21 @@
 
             elements.saveButton.textContent =
                 "Save Draft Purchase";
-
         }
 
-
         renderSelectedSupplier();
-
         renderPurchaseItems();
 
         elements.supplierSearch.value = "";
         elements.productSearch.value = "";
 
         elements.purchaseModal.hidden = false;
-
     }
 
 
     function closePurchaseModal() {
 
         if (isSaving) return;
-
 
         elements.purchaseModal.hidden = true;
 
@@ -1256,7 +1045,6 @@
 
         elements.supplierSearch.disabled = false;
         elements.productSearch.disabled = false;
-
     }
 
 
@@ -1269,15 +1057,12 @@
         if (selectedSupplier) {
 
             hideSupplierResults();
-
             return;
         }
-
 
         const search = String(keyword || "")
             .trim()
             .toLowerCase();
-
 
         const matches = suppliers
 
@@ -1300,13 +1085,11 @@
                     return String(value || "")
                         .toLowerCase()
                         .includes(search);
-
                 });
 
             })
 
             .slice(0, 10);
-
 
         if (matches.length === 0) {
 
@@ -1351,12 +1134,9 @@
 
                 `)
                 .join("");
-
         }
 
-
         elements.supplierResults.classList.add("is-visible");
-
     }
 
 
@@ -1367,13 +1147,11 @@
         selectedSupplier = supplier;
 
         elements.supplierSearch.value = "";
-
         elements.supplierSearch.disabled = true;
 
         hideSupplierResults();
 
         renderSelectedSupplier();
-
     }
 
 
@@ -1382,12 +1160,10 @@
         if (!selectedSupplier) {
 
             elements.selectedSupplier.hidden = true;
-
             elements.selectedSupplier.innerHTML = "";
 
             return;
         }
-
 
         elements.selectedSupplier.hidden = false;
 
@@ -1414,7 +1190,6 @@
             </button>
 
         `;
-
     }
 
 
@@ -1423,33 +1198,27 @@
         selectedSupplier = null;
 
         elements.supplierSearch.disabled = false;
-
         elements.supplierSearch.value = "";
 
         renderSelectedSupplier();
 
         elements.supplierSearch.focus();
-
     }
 
 
     function hideSupplierResults() {
 
         elements.supplierResults.classList.remove("is-visible");
-
     }
-
-
     /* ========================================
-       PRODUCT SEARCH
-    ======================================== */
+   PRODUCT SEARCH
+======================================== */
 
     async function handleProductSearch(keyword) {
 
         const search = String(keyword || "").trim();
 
         const token = ++productSearchToken;
-
 
         if (!search) {
 
@@ -1460,7 +1229,6 @@
             return;
         }
 
-
         elements.productResults.innerHTML = `
             <div class="autocomplete-empty">
                 Searching products...
@@ -1469,7 +1237,6 @@
 
         elements.productResults.classList.add("is-visible");
 
-
         try {
 
             const result = await searchProducts(search);
@@ -1477,7 +1244,6 @@
             if (token !== productSearchToken) return;
 
             productSearchResults = result;
-
 
             if (result.length === 0) {
 
@@ -1489,7 +1255,6 @@
 
                 return;
             }
-
 
             elements.productResults.innerHTML = result
                 .map(product => `
@@ -1527,7 +1292,6 @@
                 `)
                 .join("");
 
-
         } catch (error) {
 
             if (token !== productSearchToken) return;
@@ -1537,9 +1301,7 @@
                     ${escapeHTML(error.message)}
                 </div>
             `;
-
         }
-
     }
 
 
@@ -1548,7 +1310,6 @@
         const product = productSearchResults.find(
             item => Number(item.id) === Number(productId)
         );
-
 
         if (!product || product.active !== true) {
 
@@ -1559,15 +1320,15 @@
             return;
         }
 
-
         const existing = selectedItems.find(
             item => Number(item.productId) === Number(product.id)
         );
 
-
         if (existing) {
 
-            existing.quantity += 1;
+            existing.quantity = String(
+                Number(existing.quantity) + 1
+            );
 
         } else {
 
@@ -1578,30 +1339,26 @@
                 productCode: product.productCode,
                 productName: product.productName,
 
-                quantity: 1,
+                quantity: "1",
 
-                unitCost: Number(product.costPrice || 0),
+                unitCost: String(product.costPrice ?? ""),
 
                 active: true
 
             });
-
         }
-
 
         elements.productSearch.value = "";
 
         hideProductResults();
 
         renderPurchaseItems();
-
     }
 
 
     function hideProductResults() {
 
         elements.productResults.classList.remove("is-visible");
-
     }
 
 
@@ -1626,10 +1383,14 @@
             elements.itemsBody.innerHTML = selectedItems
                 .map((item, index) => {
 
-                    const subtotal =
-                        Number(item.quantity || 0) *
-                        Number(item.unitCost || 0);
+                    const quantity = Number(item.quantity);
+                    const unitCost = Number(item.unitCost);
 
+                    const subtotal =
+                        Number.isFinite(quantity) &&
+                        Number.isFinite(unitCost)
+                            ? quantity * unitCost
+                            : 0;
 
                     return `
 
@@ -1651,20 +1412,18 @@
 
                             </td>
 
-
                             <td>
 
                                 <input type="number"
                                        class="items-input"
                                        min="1"
                                        step="1"
-                                       value="${Number(item.quantity || 1)}"
+                                       value="${escapeHTML(String(item.quantity ?? ""))}"
                                        data-index="${index}"
                                        data-item-field="quantity"
                                        aria-label="Purchase quantity">
 
                             </td>
-
 
                             <td>
 
@@ -1672,18 +1431,16 @@
                                        class="items-input"
                                        min="0.01"
                                        step="0.01"
-                                       value="${Number(item.unitCost || 0).toFixed(2)}"
+                                       value="${escapeHTML(String(item.unitCost ?? ""))}"
                                        data-index="${index}"
                                        data-item-field="unitCost"
                                        aria-label="Unit cost">
 
                             </td>
 
-
                             <td class="items-price">
                                 ${formatCurrency(subtotal)}
                             </td>
-
 
                             <td>
 
@@ -1699,15 +1456,11 @@
                         </tr>
 
                     `;
-
                 })
                 .join("");
-
         }
 
-
         updatePurchaseTotal();
-
     }
 
 
@@ -1716,24 +1469,31 @@
         const totalQuantity = selectedItems.reduce(
             (total, item) => {
 
-                return total + Number(item.quantity || 0);
+                const quantity = Number(item.quantity);
 
+                return total +
+                    (Number.isFinite(quantity) ? quantity : 0);
             },
             0
         );
-
 
         const totalAmount = selectedItems.reduce(
             (total, item) => {
 
-                return total +
-                    Number(item.quantity || 0) *
-                    Number(item.unitCost || 0);
+                const quantity = Number(item.quantity);
+                const unitCost = Number(item.unitCost);
 
+                if (
+                    !Number.isFinite(quantity) ||
+                    !Number.isFinite(unitCost)
+                ) {
+                    return total;
+                }
+
+                return total + quantity * unitCost;
             },
             0
         );
-
 
         elements.itemCount.textContent =
             `${selectedItems.length} Items`;
@@ -1743,7 +1503,6 @@
 
         elements.grandTotal.textContent =
             formatCurrency(totalAmount);
-
     }
 
 
@@ -1757,9 +1516,7 @@
 
         if (isSaving) return;
 
-
         clearFormMessage();
-
 
         if (!selectedSupplier) {
 
@@ -1770,7 +1527,6 @@
             return;
         }
 
-
         if (selectedSupplier.active !== true) {
 
             showFormMessage(
@@ -1779,7 +1535,6 @@
 
             return;
         }
-
 
         if (selectedItems.length === 0) {
 
@@ -1791,11 +1546,16 @@
         }
 
 
+        /*
+         * Validate every purchase item before saving.
+         * Invalid input will never be automatically corrected.
+         */
+
         for (const item of selectedItems) {
 
             if (item.active !== true) {
 
-                showFormMessage(
+                window.alert(
                     `${item.productName} is inactive. Remove it and select an active product.`
                 );
 
@@ -1803,33 +1563,53 @@
             }
 
 
+            /* QUANTITY VALIDATION */
+
+            const quantityText = String(
+                item.quantity ?? ""
+            ).trim();
+
+            const quantity = Number(quantityText);
+
             if (
-                !Number.isInteger(Number(item.quantity)) ||
-                Number(item.quantity) < 1
+                quantityText === "" ||
+                !Number.isFinite(quantity) ||
+                !Number.isInteger(quantity) ||
+                quantity <= 0
             ) {
 
-                showFormMessage(
-                    "Purchase quantity must be a whole number greater than zero."
+                window.alert(
+                    `Invalid quantity for ${item.productName}. Please enter a whole number greater than 0.`
                 );
 
                 return;
             }
 
 
+            /* COST PRICE VALIDATION */
+
+            const costPriceText = String(
+                item.unitCost ?? ""
+            ).trim();
+
+            const costPrice = Number(costPriceText);
+
             if (
-                !Number.isFinite(Number(item.unitCost)) ||
-                Number(item.unitCost) <= 0
+                costPriceText === "" ||
+                !Number.isFinite(costPrice) ||
+                costPrice <= 0
             ) {
 
-                showFormMessage(
-                    `Enter a valid unit cost for ${item.productName}.`
+                window.alert(
+                    `Invalid cost price for ${item.productName}. Please enter a value greater than 0.`
                 );
 
                 return;
             }
-
         }
 
+
+        /* PREPARE REQUEST */
 
         const isEditing = Boolean(editingPurchaseId);
 
@@ -1848,16 +1628,16 @@
                 )
 
             }))
-
         };
 
+
+        /* SAVE */
 
         isSaving = true;
 
         elements.saveButton.disabled = true;
 
         elements.saveButton.textContent = "Saving...";
-
 
         try {
 
@@ -1880,7 +1660,6 @@
                         body: JSON.stringify(payload)
                     }
                 );
-
             }
 
 
@@ -1901,7 +1680,6 @@
 
             showPageMessage(message, "success");
 
-
         } catch (error) {
 
             showFormMessage(error.message);
@@ -1916,9 +1694,7 @@
                 editingPurchaseId
                     ? "Update Purchase"
                     : "Save Draft Purchase";
-
         }
-
     }
 
 
@@ -1934,7 +1710,6 @@
 
         if (!confirmed) return;
 
-
         try {
 
             await apiRequest(
@@ -1944,7 +1719,6 @@
                 }
             );
 
-
             await reloadPurchases();
 
             showPageMessage(
@@ -1952,21 +1726,16 @@
                 "success"
             );
 
-
         } catch (error) {
 
             showPageMessage(
                 `Unable to cancel purchase: ${error.message}`
             );
-
         }
-
     }
-
-
     /* ========================================
-       RECEIVE GOODS
-    ======================================== */
+   RECEIVE GOODS
+======================================== */
 
     async function openReceiveModal(purchase) {
 
@@ -1985,28 +1754,22 @@
             </tr>
         `;
 
-
         try {
 
             const freshPurchase = await loadPurchaseById(
                 purchase.id
             );
 
-
             if (
                 freshPurchase.status !== "DRAFT" &&
                 freshPurchase.status !== "PARTIALLY_RECEIVED"
             ) {
-
                 throw new Error(
                     "Only DRAFT or PARTIALLY_RECEIVED purchases can receive goods."
                 );
-
             }
 
-
             currentReceivingPurchase = freshPurchase;
-
 
             elements.receiveNumber.textContent =
                 freshPurchase.purchaseNumber || "—";
@@ -2014,11 +1777,9 @@
             elements.receiveSupplier.textContent =
                 freshPurchase.supplierName || "—";
 
-
             renderReceiveItems(freshPurchase);
 
             elements.receiveModal.hidden = false;
-
 
         } catch (error) {
 
@@ -2027,9 +1788,7 @@
             showPageMessage(
                 `Unable to open receiving: ${error.message}`
             );
-
         }
-
     }
 
 
@@ -2037,7 +1796,6 @@
 
         const pendingItems = (purchase.items || [])
             .filter(item => getRemainingQuantity(item) > 0);
-
 
         if (pendingItems.length === 0) {
 
@@ -2054,9 +1812,7 @@
             return;
         }
 
-
         elements.receiveButton.disabled = false;
-
 
         elements.receiveItemsBody.innerHTML = pendingItems
             .map(item => {
@@ -2064,13 +1820,10 @@
                 const remaining = getRemainingQuantity(item);
 
                 return `
-
                     <tr>
 
                         <td>
-
                             <div class="items-product">
-
                                 <strong>
                                     ${escapeHTML(item.productName)}
                                 </strong>
@@ -2078,47 +1831,36 @@
                                 <small>
                                     ${escapeHTML(item.productCode || "—")}
                                 </small>
-
                             </div>
-
                         </td>
-
 
                         <td>
                             ${Number(item.quantity || 0)}
                         </td>
 
-
                         <td>
                             ${Number(item.receivedQuantity || 0)}
                         </td>
-
 
                         <td>
                             <strong>${remaining}</strong>
                         </td>
 
-
                         <td>
-
                             <input type="number"
                                    class="items-input"
                                    min="0"
                                    max="${remaining}"
                                    step="1"
-                                   value="0"
+                                   value=""
                                    data-receive-item-id="${item.id}"
                                    aria-label="Quantity received now">
-
                         </td>
 
                     </tr>
-
                 `;
-
             })
             .join("");
-
     }
 
 
@@ -2128,9 +1870,7 @@
 
         if (isReceiving) return;
 
-
         clearReceiveMessage();
-
 
         if (!currentReceivingPurchase) {
 
@@ -2141,67 +1881,60 @@
             return;
         }
 
-
         const inputs = [
             ...elements.receiveItemsBody.querySelectorAll(
                 "[data-receive-item-id]"
             )
         ];
 
-
         const items = [];
-
 
         for (const input of inputs) {
 
-            const maximum = Math.floor(
-                Number(input.max) || 0
-            );
+            const maximum = Number(input.max);
+            const rawValue = input.value.trim();
 
-            let quantity = Number(input.value);
-
-
-            if (!Number.isFinite(quantity)) {
-                quantity = 0;
-            }
-
-            quantity = Math.floor(quantity);
-
-
-            if (
-                quantity < 0 ||
-                quantity > maximum
-            ) {
-
+            if (rawValue === "") {
                 showReceiveMessage(
-                    `Receiving quantity cannot exceed the remaining quantity of ${maximum}.`
+                    "Receiving quantity cannot be empty."
                 );
-
-                input.value = String(
-                    Math.max(0, Math.min(quantity, maximum))
-                );
-
+                input.focus();
                 return;
             }
 
+            const quantity = Number(rawValue);
 
-            if (quantity === 0) {
-                continue;
+            if (!Number.isFinite(quantity) || quantity <= 0) {
+                showReceiveMessage(
+                    "Receiving quantity must be greater than 0."
+                );
+                input.focus();
+                return;
             }
 
+            if (!Number.isInteger(quantity)) {
+                showReceiveMessage(
+                    "Receiving quantity must be a whole number."
+                );
+                input.focus();
+                return;
+            }
+
+            if (quantity > maximum) {
+                showReceiveMessage(
+                    `Receiving quantity cannot exceed the remaining quantity of ${maximum}.`
+                );
+                input.focus();
+                return;
+            }
 
             items.push({
-
                 purchaseItemId: Number(
                     input.dataset.receiveItemId
                 ),
-
                 quantity
-
             });
-
         }
-
 
         if (items.length === 0) {
 
@@ -2212,17 +1945,9 @@
             return;
         }
 
-
-        /*
-         * Keep the same request key for an unchanged retry.
-         */
-
         if (!receiveRequestKey) {
-
             receiveRequestKey = createRequestKey();
-
         }
-
 
         const payload = {
 
@@ -2231,16 +1956,13 @@
             requestKey: receiveRequestKey,
 
             items
-
         };
-
 
         isReceiving = true;
 
         elements.receiveButton.disabled = true;
 
         elements.receiveButton.textContent = "Processing...";
-
 
         try {
 
@@ -2252,31 +1974,21 @@
                 }
             );
 
-
             elements.receiveModal.hidden = true;
 
             currentReceivingPurchase = null;
-
             receiveRequestKey = null;
 
             elements.receiveForm.reset();
 
-
             await reloadPurchases();
-
 
             showPageMessage(
                 `Goods received successfully. GRN: ${result.grnNumber || "Created"}. Inventory stock has been updated.`,
                 "success"
             );
 
-
         } catch (error) {
-
-            /*
-             * Keep the request key.
-             * Retrying the same request will not create duplicate receiving.
-             */
 
             showReceiveMessage(error.message);
 
@@ -2288,9 +2000,7 @@
 
             elements.receiveButton.textContent =
                 "Confirm Receiving";
-
         }
-
     }
 
 
@@ -2298,17 +2008,14 @@
 
         if (isReceiving) return;
 
-
         elements.receiveModal.hidden = true;
 
         currentReceivingPurchase = null;
-
         receiveRequestKey = null;
 
         elements.receiveForm.reset();
 
         clearReceiveMessage();
-
     }
 
 
@@ -2320,7 +2027,6 @@
 
         return `GRN-${currentReceivingPurchase.id}-${randomPart}`
             .slice(0, 80);
-
     }
 
 
@@ -2335,16 +2041,13 @@
                 0,
                 Number(item.remainingQuantity)
             );
-
         }
-
 
         return Math.max(
             0,
             Number(item.quantity || 0) -
             Number(item.receivedQuantity || 0)
         );
-
     }
 
 
@@ -2372,7 +2075,6 @@
             </tr>
         `;
 
-
         try {
 
             const results = await Promise.allSettled([
@@ -2382,14 +2084,11 @@
                 apiRequest(
                     `${API.grn}/purchase/${purchase.id}`
                 )
-
             ]);
-
 
             if (results[0].status !== "fulfilled") {
                 throw results[0].reason;
             }
-
 
             const freshPurchase = results[0].value;
 
@@ -2399,11 +2098,9 @@
                     ? results[1].value
                     : [];
 
-
             renderPurchaseDetails(freshPurchase);
 
             renderReceiptHistory(grns);
-
 
             if (results[1].status === "rejected") {
 
@@ -2416,7 +2113,6 @@
                 `;
             }
 
-
         } catch (error) {
 
             elements.detailsItemsBody.innerHTML = `
@@ -2426,9 +2122,7 @@
                     </td>
                 </tr>
             `;
-
         }
-
     }
 
 
@@ -2449,18 +2143,13 @@
         elements.detailsNumber.textContent =
             purchase.purchaseNumber || "—";
 
-
         elements.detailsStatus.innerHTML = `
-
             <span class="status-badge ${getStatusClass(purchase.status)}">
                 ${escapeHTML(formatStatus(purchase.status))}
             </span>
-
         `;
 
-
         const items = purchase.items || [];
-
 
         if (items.length === 0) {
 
@@ -2476,13 +2165,10 @@
 
             elements.detailsItemsBody.innerHTML = items
                 .map(item => `
-
                     <tr>
 
                         <td>
-
                             <div class="items-product">
-
                                 <strong>
                                     ${escapeHTML(item.productName)}
                                 </strong>
@@ -2490,47 +2176,36 @@
                                 <small>
                                     ${escapeHTML(item.productCode || "—")}
                                 </small>
-
                             </div>
-
                         </td>
-
 
                         <td>
                             ${Number(item.quantity || 0)}
                         </td>
 
-
                         <td>
                             ${Number(item.receivedQuantity || 0)}
                         </td>
-
 
                         <td>
                             ${getRemainingQuantity(item)}
                         </td>
 
-
                         <td>
                             ${formatCurrency(item.unitCost)}
                         </td>
-
 
                         <td class="items-price">
                             ${formatCurrency(item.subtotal)}
                         </td>
 
                     </tr>
-
                 `)
                 .join("");
-
         }
-
 
         elements.detailsTotal.textContent =
             formatCurrency(purchase.totalAmount);
-
     }
 
 
@@ -2549,7 +2224,6 @@
             return;
         }
 
-
         elements.receiptHistoryBody.innerHTML = grns
             .map(grn => {
 
@@ -2561,9 +2235,7 @@
                     })
                     .join(", ");
 
-
                 return `
-
                     <tr>
 
                         <td>
@@ -2581,19 +2253,15 @@
                         </td>
 
                     </tr>
-
                 `;
-
             })
             .join("");
-
     }
 
 
     function closeDetailsModal() {
 
         elements.detailsModal.hidden = true;
-
     }
 
 
@@ -2601,13 +2269,16 @@
        RELOAD
     ======================================== */
 
-
     async function reloadPurchases(page = currentPage) {
+
         currentPage = page;
 
         try {
+
             const results = await Promise.allSettled([
+
                 loadPurchases(page),
+
                 loadPurchaseSummary()
             ]);
 
@@ -2618,6 +2289,7 @@
             purchases = results[0].value;
 
             if (results[1].status === "rejected") {
+
                 console.error(
                     "Unable to refresh purchase summary:",
                     results[1].reason
@@ -2625,15 +2297,16 @@
             }
 
             updateSummary();
+
             renderPurchases();
 
         } catch (error) {
+
             showPageMessage(
                 `Unable to reload purchases: ${error.message}`
             );
         }
     }
-
 
 
     /* ========================================
@@ -2650,7 +2323,6 @@
             "success",
             type === "success"
         );
-
     }
 
 
@@ -2659,7 +2331,6 @@
         elements.formMessage.textContent = message;
 
         elements.formMessage.classList.add("show");
-
     }
 
 
@@ -2668,7 +2339,6 @@
         elements.formMessage.textContent = "";
 
         elements.formMessage.classList.remove("show");
-
     }
 
 
@@ -2677,7 +2347,6 @@
         elements.receiveMessage.textContent = message;
 
         elements.receiveMessage.classList.add("show");
-
     }
 
 
@@ -2686,7 +2355,6 @@
         elements.receiveMessage.textContent = "";
 
         elements.receiveMessage.classList.remove("show");
-
     }
 
 
@@ -2705,7 +2373,6 @@
                 maximumFractionDigits: 2
             }
         )}`;
-
     }
 
 
@@ -2729,7 +2396,6 @@
                 minute: "2-digit"
             }
         );
-
     }
 
 
@@ -2737,7 +2403,6 @@
 
         return String(status || "DRAFT")
             .replaceAll("_", " ");
-
     }
 
 
@@ -2746,7 +2411,6 @@
         return String(status || "DRAFT")
             .toLowerCase()
             .replaceAll("_", "-");
-
     }
 
 
@@ -2764,11 +2428,13 @@
 
             })[character]
         );
-
     }
 
+
     function installServerPaginationControls() {
+
         function replaceControl(key) {
+
             const oldElement = elements[key];
 
             const newElement = oldElement.cloneNode(true);
@@ -2792,26 +2458,34 @@
         let searchTimer = null;
 
         search.addEventListener("input", () => {
+
             clearTimeout(searchTimer);
 
             searchTimer = setTimeout(() => {
+
                 currentPage = 0;
+
                 reloadPurchases(0);
+
             }, 300);
         });
 
         statusFilter.addEventListener("change", () => {
+
             currentPage = 0;
+
             reloadPurchases(0);
         });
 
         previousPage.addEventListener("click", () => {
+
             if (currentPage > 0) {
                 reloadPurchases(currentPage - 1);
             }
         });
 
         nextPage.addEventListener("click", () => {
+
             const totalPages = loadPurchases.totalPages || 0;
 
             if (currentPage + 1 < totalPages) {
@@ -2819,8 +2493,6 @@
             }
         });
     }
-
-
 
 
 })();
